@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import fs from 'node:fs'
 import { randomUUID, randomBytes, createHash, scryptSync, timingSafeEqual } from 'node:crypto'
-import { cfg, media } from './config.js'
+import { cfg, media } from './config.ts'
 import { EventEmitter } from 'node:events'
 import { AsyncLocalStorage } from 'node:async_hooks'
 fs.mkdirSync(media, { recursive: true })

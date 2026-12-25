@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline/promises'
 import { Writable } from 'node:stream'
-import { cfg } from '../server/config.js'
+import { cfg } from '../server/config.ts'
 if (!cfg.serverMode) throw Error('仅容器内执行')
 const { db, atomic, all, put, password, check } = await import('../server/db.js')
 const [id, name] = process.argv.slice(2)

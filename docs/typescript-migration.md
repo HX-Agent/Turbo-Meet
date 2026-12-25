@@ -2,7 +2,7 @@
 
 Turbo Meet uses incremental TypeScript migration. The goal is stronger contracts at boundaries first, while keeping the running service compatible with the existing Node.js ESM layout.
 
-## Migrated in v0.1.0
+## Current migrated surface
 
 - `server/model-contracts.ts` defines browser and API model-management data.
 - `server/models.ts` validates provider profiles, model policy, usage accounting, and cloud authorization.
@@ -11,6 +11,8 @@ Turbo Meet uses incremental TypeScript migration. The goal is stronger contracts
 - `server/cloud-audio.ts` validates cloud transcription responses.
 - `server/diarization.ts` types the optional local speaker-diarization adapter.
 - `server/integration-contracts.ts` defines directory, message, business-reference, and task-port schemas.
+- `server/task-port.ts` types the external task-system protocol and delivery records.
+- `server/config.ts` types the runtime configuration and validates task-system settings.
 - `web/Models.tsx` consumes the shared model-management types.
 
 ## Deliberately remaining in JavaScript

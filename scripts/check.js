@@ -1,4 +1,4 @@
-import { cfg, hasASR, hasLK, hasLLM, localAI } from '../server/config.js'
+import { cfg, hasASR, hasLK, hasLLM, localAI } from '../server/config.ts'
 import { diarizationStatus } from '../server/diarization.ts'
 import { RoomServiceClient } from 'livekit-server-sdk'
 import fs from 'node:fs'

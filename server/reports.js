@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { cfg } from './config.js'
+import { cfg } from './config.ts'
 import { db, atomic, check, id, now, meeting, audit, update, requireRev, signal } from './db.js'
 import { day, isDate, plus } from './extract.js'
 import { projectIndex } from './issues.js'

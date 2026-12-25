@@ -1,4 +1,4 @@
-import { cfg } from '../server/config.js'
+import { cfg } from '../server/config.ts'
 import { spawn } from 'node:child_process'
 
 const local = 'http://127.0.0.1:' + cfg.port

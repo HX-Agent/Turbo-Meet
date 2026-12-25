@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { connected, destination, externalTask } from './task-port.js'
+import { connected, destination, externalTask } from './task-port.ts'
 import { canReview, manages } from './roles.js'
 import {
   id,
@@ -20,7 +20,7 @@ import {
   listDocuments,
   meetingHistory,
 } from './db.js'
-import { cfg } from './config.js'
+import { cfg } from './config.ts'
 import { pinModels } from './models.ts'
 import { isDate, day, similar, parseText, rules, plus } from './extract.js'
 

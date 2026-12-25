@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { dashboardSchema, policySchema, modelKind, type Policy } from './model-contracts.ts'
 import fs from 'node:fs'
-import { cfg, hasASR, localAI } from './config.js'
+import { cfg, hasASR, localAI } from './config.ts'
 import { atomic, db, get, put, check, hash, id, now, audit } from './db.js'
 
 if ('exec' in db)

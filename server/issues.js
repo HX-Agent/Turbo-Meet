@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { cfg } from './config.js'
+import { cfg } from './config.ts'
 import { db, atomic, all, check, signal, member, meeting, visibleTasks, id, now } from './db.js'
 import { canSign } from './domain.js'
 import { similar, day } from './extract.js'

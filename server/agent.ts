@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { memoryAnswer, memoryIntent } from './issues.js'
 import { signalManagers } from './roles.js'
-import { cfg } from './config.js'
+import { cfg } from './config.ts'
 import { liveMeetings, audit, check, get, now, people, visibleTasks } from './db.js'
 import { analyze, day, rules } from './extract.js'
 import { aliases, askModel, type Member, type Row, type Draft } from './agent-model.ts'

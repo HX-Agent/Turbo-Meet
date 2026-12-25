@@ -3,7 +3,7 @@ import express from 'express'
 import { createServer } from 'node:http'
 import { WebSocketServer, WebSocket } from 'ws'
 import { fileURLToPath } from 'node:url'
-import { cfg } from './config.js'
+import { cfg } from './config.ts'
 import { guestMeeting, guestInfo, admitGuest } from './api.js'
 import { connectMedia } from './internet-media.js'
 

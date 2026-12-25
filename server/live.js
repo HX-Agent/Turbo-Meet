@@ -1,5 +1,5 @@
 import { RoomServiceClient, AccessToken, ParticipantInfo_State } from 'livekit-server-sdk'
-import { cfg, media, hasLK, hasASR } from './config.js'
+import { cfg, media, hasLK, hasASR } from './config.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 import { atomic, check, id, now, get, update, enqueue, audit } from './db.js'

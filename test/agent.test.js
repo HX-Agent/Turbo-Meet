@@ -17,7 +17,7 @@ Object.assign(process.env, {
   LOCAL_AI: 'false',
 })
 const { app } = await import('../server/api.js')
-const { cfg } = await import('../server/config.js')
+const { cfg } = await import('../server/config.ts')
 const { seed, create, setProcessing } = await import('../server/domain.js')
 const { db, get, all, update, now, userToken } = await import('../server/db.js')
 const { captionBoundary } = await import('../server/live.js')

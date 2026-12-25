@@ -5,7 +5,7 @@ import { probeASR, stopAudio } from './cloud-audio.ts'
 import { probeLLM } from './agent-model.ts'
 import { diarizationStatus } from './diarization.ts'
 import { configuration, saveSources, importDirectory } from './integrations.js'
-import { connected, destination, externalTask } from './task-port.js'
+import { connected, destination, externalTask } from './task-port.ts'
 import { readReport, saveReport, subscribe, changeCategory } from './reports.js'
 import { issueView, changeIssue } from './issues.js'
 import { attendance, sampleAttendance, receiveAttendance } from './attendance.js'
@@ -14,7 +14,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { parse } from 'csv-parse/sync'
 import { z } from 'zod'
-import { cfg, media, hasLK, hasASR, hasLLM, localAI } from './config.js'
+import { cfg, media, hasLK, hasASR, hasLLM, localAI } from './config.ts'
 import {
   atomic,
   check,

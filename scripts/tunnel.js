@@ -1,7 +1,7 @@
 import { spawn, spawnSync, execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { setTimeout as wait } from 'node:timers/promises'
-import { cfg } from '../server/config.js'
+import { cfg } from '../server/config.ts'
 
 const image = 'cloudflare/cloudflared@sha256:cfe98613e211b393c5dd7dfd7adc4d302a16d87d7601b5f193edf343cc1e0254'
 const run = promisify(execFile)

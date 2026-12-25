@@ -69,7 +69,7 @@ await taskChange(t, t.owner, { status: 'done', note: '排程已发给试验组' 
 const server = app.listen(0, '127.0.0.1')
 await once(server, 'listening')
 const base = 'http://127.0.0.1:' + server.address().port
-const { cfg } = await import('../server/config.js')
+const { cfg } = await import('../server/config.ts')
 cfg.base = base
 const browser = await chromium.launch({ channel: 'msedge', headless: true })
 try {

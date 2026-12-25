@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { cfg } from './config.js'
+import { cfg } from './config.ts'
 
 export type DiarizationSegment = {
   start: number

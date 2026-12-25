@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { summarize } from './agent-model.ts'
-import { cfg } from './config.js'
+import { cfg } from './config.ts'
 import { measured } from './models.ts'
 export const day = (t = Date.now()) => new Date(Number(t) + 8 * 3600000).toISOString().slice(0, 10)
 export const plus = (date, n) => new Date(Date.parse(date) + 86400000 * n).toISOString().slice(0, 10)

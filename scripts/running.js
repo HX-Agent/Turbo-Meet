@@ -1,4 +1,4 @@
-import { cfg } from '../server/config.js'
+import { cfg } from '../server/config.ts'
 try {
   const r = await fetch('http://127.0.0.1:' + cfg.port + '/api/health', {
     signal: AbortSignal.timeout(1200),

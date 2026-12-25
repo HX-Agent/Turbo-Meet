@@ -18,7 +18,7 @@ Object.assign(process.env, {
   LOCAL_AI: 'false',
 })
 const { app } = await import('../server/api.js')
-const { cfg, media } = await import('../server/config.js')
+const { cfg, media } = await import('../server/config.ts')
 const { setProcessing } = await import('../server/domain.js')
 const { get, put, db, userToken, now, update, enqueue } = await import('../server/db.js')
 const { tick } = await import('../server/jobs.js')

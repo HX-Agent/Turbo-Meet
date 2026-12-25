@@ -115,7 +115,7 @@ if (op === 'snapshot') {
   const data = rows(copy)
   copy.close()
   const { atomic, db, put, get } = await import('../server/db.js')
-  const { media } = await import('../server/config.js')
+  const { media } = await import('../server/config.ts')
   let inserted = 0,
     skipped = 0
   try {

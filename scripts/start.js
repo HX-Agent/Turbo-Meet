@@ -1,4 +1,4 @@
-import { cfg, hasASR, localAI } from '../server/config.js'
+import { cfg, hasASR, localAI } from '../server/config.ts'
 import { spawnSync } from 'node:child_process'
 if (cfg.lk === 'ws://127.0.0.1:7880') {
   const result = spawnSync(process.execPath, ['scripts/media.js'], {

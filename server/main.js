@@ -1,5 +1,5 @@
 import { app, reconcile } from './api.js'
-import { cfg } from './config.js'
+import { cfg } from './config.ts'
 import { atomic, all, update, db, liveMeetings } from './db.js'
 import fs from 'node:fs'
 import path from 'node:path'

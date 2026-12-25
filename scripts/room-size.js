@@ -10,7 +10,7 @@ import {
 
 import { open, grant, close } from '../server/live.js'
 import { relay } from '../server/loopback.js'
-import { cfg } from '../server/config.js'
+import { cfg } from '../server/config.ts'
 import { randomUUID } from 'node:crypto'
 if (cfg.lk !== 'ws://127.0.0.1:7880' || !cfg.demo) throw Error('仅本机体验环境可运行')
 relay()

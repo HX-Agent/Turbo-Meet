@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { Pool } from 'pg'
-import { credential } from './config.js'
+import { credential } from './config.ts'
 
 const pool = new Pool({
   password: credential('PGPASSWORD'),

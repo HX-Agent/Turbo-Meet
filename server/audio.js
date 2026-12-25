@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { cfg, media, modelFile, hasASR } from './config.js'
+import { cfg, media, modelFile, hasASR } from './config.ts'
 
 export function wav(bytes) {
   const b = Buffer.alloc(44)

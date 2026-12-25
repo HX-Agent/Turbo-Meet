@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { get, put, all, atomic, db, hash, check, audit, now, signal, member, visibleTasks } from './db.js'
-import { cfg } from './config.js'
+import { cfg } from './config.ts'
 import { ports, sourcePlan, directoryBatch, version } from './integration-contracts.ts'
 const planId = 'integrations:v1'
 const tenant = (source) => 'directory:v1:' + source

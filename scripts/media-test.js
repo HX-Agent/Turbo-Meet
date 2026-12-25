@@ -13,7 +13,7 @@ import {
 import { relay } from '../server/loopback.js'
 import { open, grant, close } from '../server/live.js'
 import { get, id, update } from '../server/db.js'
-import { media } from '../server/config.js'
+import { media } from '../server/config.ts'
 import { convert, transcribe } from '../server/audio.js'
 const m = {
   id: id(),

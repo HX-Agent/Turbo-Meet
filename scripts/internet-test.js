@@ -18,7 +18,7 @@ Object.assign(process.env, {
   WEBHOOK_URL: '',
 })
 const { app, reserveTrial } = await import('../server/api.js')
-const { cfg } = await import('../server/config.js')
+const { cfg } = await import('../server/config.ts')
 const { seed } = await import('../server/domain.js')
 const { guestServer } = await import('../server/internet.js')
 const { service, close } = await import('../server/live.js')

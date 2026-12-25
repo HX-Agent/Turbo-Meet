@@ -18,7 +18,7 @@ Object.assign(process.env, {
   LOCAL_AI: 'false',
 })
 const { app } = await import('../server/api.js')
-const { cfg } = await import('../server/config.js')
+const { cfg } = await import('../server/config.ts')
 const { put, db, userToken, all } = await import('../server/db.js')
 const { wav } = await import('../server/audio.js')
 const { tick } = await import('../server/jobs.js')

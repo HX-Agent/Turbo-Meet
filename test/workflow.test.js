@@ -19,7 +19,7 @@ Object.assign(process.env, {
   LLM_URL: '',
 })
 const { app } = await import('../server/api.js')
-const { cfg, hasASR, media } = await import('../server/config.js')
+const { cfg, hasASR, media } = await import('../server/config.ts')
 const { get, all, now, put, db, hash, enqueue } = await import('../server/db.js')
 const { seed } = await import('../server/domain.js')
 const { tick, sweep, remindTasks } = await import('../server/jobs.js')

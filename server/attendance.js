@@ -1,5 +1,5 @@
 import { WebhookReceiver, ParticipantInfo_State } from 'livekit-server-sdk'
-import { cfg } from './config.js'
+import { cfg } from './config.ts'
 import { db, atomic, check, now } from './db.js'
 
 if (!cfg.serverMode)

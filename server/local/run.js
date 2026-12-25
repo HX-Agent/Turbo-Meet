@@ -1,6 +1,6 @@
 import { getLlama, LlamaChatSession, LlamaLogLevel } from 'node-llama-cpp'
 import path from 'node:path'
-import { cfg } from '../config.js'
+import { cfg } from '../config.ts'
 // Short-lived worker: release weights and KV cache when a meeting is done.
 process.once('message', async ({ parts, title, agenda }) => {
   try {

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { taskCommand, taskReceipt } from './task-port.js'
+import { taskCommand, taskReceipt } from './task-port.ts'
 
 // A source is a stable, tenant-specific alias. It is never interpreted as a URL,
 // executable adapter, OAuth issuer, or credential. All network transports are opt-in.

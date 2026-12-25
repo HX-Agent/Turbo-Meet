@@ -3,7 +3,7 @@ import { pruneCalls, measured } from './models.ts'
 import { keepEffort, runReports } from './reports.js'
 import { createHmac } from 'node:crypto'
 import { signalManagers, chair, canReview } from './roles.js'
-import { cfg, media } from './config.js'
+import { cfg, media } from './config.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 import {
@@ -28,7 +28,7 @@ import { prior, taskChange } from './domain.js'
 import { day, plus, analyze } from './extract.js'
 import { transcribe } from './audio.js'
 import { observe, stopAgent } from './agent.ts'
-import { connected, exchangeTask, externalTask } from './task-port.js'
+import { connected, exchangeTask, externalTask } from './task-port.ts'
 
 async function office(t, write, jobId) {
   if (write) {

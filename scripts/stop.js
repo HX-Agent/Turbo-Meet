@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { spawnSync } from 'node:child_process'
-import { cfg } from '../server/config.js'
+import { cfg } from '../server/config.ts'
 const pid = path.join(cfg.dir, 'run.pid')
 let online = false
 try {

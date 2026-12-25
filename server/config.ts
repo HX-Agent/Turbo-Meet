@@ -1,19 +1,49 @@
 import fs from 'node:fs'
-import { validateTaskConfig } from './task-port.js'
+import { validateTaskConfig } from './task-port.ts'
+import type { Profile } from './models.ts'
 import path from 'node:path'
 const serverMode = process.env.AMEET_SERVER === '1'
 if (!serverMode && fs.existsSync('.env')) process.loadEnvFile('.env')
 const e = process.env
-function required(key) {
+function required(key: string): string {
   if (!e[key]) throw Error('缺少服务器配置 ' + key)
   return e[key]
 }
-export function credential(key) {
+export function credential(key: string): string {
   return fs.readFileSync(required(key + '_FILE'), 'utf8').trim() || required(key)
 }
 const host = e.HOST || '127.0.0.1',
   port = Number(e.PORT || 3860)
-export const cfg = {
+export type Config = {
+  serverMode: boolean
+  host: string
+  port: number
+  base: string
+  dir: string
+  model: string
+  diarizationModel: string
+  demo: boolean
+  trial: boolean
+  guestOrigin: string
+  days: number
+  lk?: string
+  publicLK?: string
+  key?: string
+  secret?: string
+  llm?: string
+  llmKey?: string
+  approvers: Map<string, string[]>
+  modelName?: string
+  profiles: Profile[]
+  hook?: string
+  hookKey?: string
+  taskApi?: string
+  taskToken?: string
+  taskConnection?: string
+  taskLabel?: string
+  taskProjects: string[] | null
+}
+export const cfg: Config = {
   serverMode,
   host,
   port,
@@ -35,7 +65,7 @@ export const cfg = {
   llmKey: e.LLM_KEY_FILE ? credential('LLM_KEY') : e.LLM_KEY,
   approvers: new Map(Object.entries(JSON.parse(e.DECISION_APPROVERS || '{}'))),
   modelName: e.LLM_MODEL,
-  profiles: /** @type {import('./models.ts').Profile[]} */ ([]),
+  profiles: [],
   hook: e.WEBHOOK_URL,
   hookKey: e.WEBHOOK_SECRET,
   taskApi: e.TASK_API?.replace(/\/$/, ''),
@@ -69,8 +99,8 @@ if (serverMode) {
     cfg.trial ||
     !cfg.base.startsWith('https://') ||
     new URL(cfg.base).origin !== cfg.base ||
-    !cfg.publicLK.startsWith('wss://') ||
-    !cfg.lk.startsWith('ws://')
+    !cfg.publicLK?.startsWith('wss://') ||
+    !cfg.lk?.startsWith('ws://')
   )
     throw Error('请检查 DEMO、BASE_URL 和 LiveKit 内外网地址')
 }
