@@ -1,0 +1,11 @@
+{
+  "source": "飞书演示",
+  "sequence": 1,
+  "departments": [
+    {"id":"tech","name":"技术中心"},
+    {"id":"lab","name":"试验部","parent":"tech"}
+  ],
+  "members": [
+    {"uid":"sample_01","subject":"demo_subject_01","name":"示例员工","departmentId":"lab","create":true}
+  ]
+}
