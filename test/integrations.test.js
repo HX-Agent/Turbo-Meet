@@ -27,7 +27,7 @@ const { cfg } = await import('../server/config.ts')
 const { seed, create } = await import('../server/domain.js')
 const { userToken, db, get, all } = await import('../server/db.js')
 const { tick } = await import('../server/jobs.js')
-const { resolveVerifiedIdentity, messageFor, businessReference } = await import('../server/integrations.js')
+const { resolveVerifiedIdentity, messageFor, businessReference } = await import('../server/integrations.ts')
 const { validateTaskConfig, exchangeTask, destination } = await import('../server/task-port.ts')
 await seed()
 const server = app.listen(0, '127.0.0.1')
@@ -136,6 +136,31 @@ test('目录 · 同名分离、预览不写库、跨来源映射、部门树、�
   }
   assert.deepEqual(await businessReference('u0', ref), ref)
   await assert.rejects(businessReference('u0', { ...ref, meetingId: 'missing' }))
+})
+
+test('集成边界 · 消息和业务关联必须满足来源、资源与人员权限', async () => {
+  assert.equal(await messageFor('task', 'u1', 'missing', 'evt'), null)
+  assert.equal(await messageFor('report', 'u1', 'missing', 'evt'), null)
+  await assert.rejects(
+    businessReference('u0', { source: '企业微信', projectId: 'p', kind: 'project', externalId: 'A' }),
+  )
+  await assert.rejects(
+    businessReference('u0', {
+      source: '飞书',
+      projectId: 'missing',
+      kind: 'project',
+      externalId: 'A',
+    }),
+  )
+  await assert.rejects(
+    businessReference('u0', {
+      source: '飞书',
+      projectId: 'p',
+      kind: 'project',
+      externalId: 'A',
+      meetingId: 'bad/id',
+    }),
+  )
 })
 
 test('目录 · 拒绝跨来源越权、错绑、循环和管理账号导入，调岗、撤销会话及令牌', async () => {

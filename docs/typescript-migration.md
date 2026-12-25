@@ -13,6 +13,7 @@ Turbo Meet uses incremental TypeScript migration. The goal is stronger contracts
 - `server/integration-contracts.ts` defines directory, message, business-reference, and task-port schemas.
 - `server/task-port.ts` types the external task-system protocol and delivery records.
 - `server/config.ts` types the runtime configuration and validates task-system settings.
+- `server/integrations.ts` types directory synchronization, verified identities, messages, and business references.
 - `web/Models.tsx` consumes the shared model-management types.
 
 ## Deliberately remaining in JavaScript

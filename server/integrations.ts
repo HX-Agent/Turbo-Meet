@@ -2,14 +2,53 @@ import { z } from 'zod'
 import { get, put, all, atomic, db, hash, check, audit, now, signal, member, visibleTasks } from './db.js'
 import { cfg } from './config.ts'
 import { ports, sourcePlan, directoryBatch, version } from './integration-contracts.ts'
+type SourcePlan = z.output<typeof sourcePlan>
+type DirectoryDepartment = z.output<typeof directoryBatch>['departments'][number]
+type DirectoryMember = z.output<typeof directoryBatch>['members'][number]
+type DirectoryLink = { uid: string; subject: string; departmentId?: string | null }
+type DirectoryRecord = {
+  id: string
+  sequence: number
+  links: DirectoryLink[]
+  departments: DirectoryDepartment[]
+  updated?: number
+}
+type IntegrationPlan = { id: string; revision: number; sources: SourcePlan }
+type User = {
+  id: string
+  admin?: boolean
+  aliases?: string[]
+  department?: string
+  name?: string
+  position?: string
+  disabled?: boolean
+  [key: string]: unknown
+}
+type DirectoryChange = {
+  uid: string
+  subject?: string
+  binding?: boolean
+  before: Record<string, string | boolean> | null
+  after: Record<string, string | boolean> | null
+}
+type Meeting = { id: string; status: string; blocked: string[] }
+type Task = { id: string; owner: string; host: string; collaborators?: string[]; mid: string }
+type ReportSnapshot = { project_id: string; period: string; from_day: string }
+type ProjectScope = { meetings: Array<{ id: string }> }
+type MessageKind = 'invitation' | 'task' | 'report'
 const planId = 'integrations:v1'
-const tenant = (source) => 'directory:v1:' + source
-const readPlan = async () =>
-  (await get('meta', planId)) || { id: planId, revision: 0, sources: sourcePlan.parse({}) }
-const readDirectory = async (source) =>
-  (await get('meta', tenant(source))) || { id: tenant(source), sequence: 0, links: [], departments: [] }
-const unique = (s) => [...new Set(Object.values(s).flat().filter(Boolean))]
-const guard = (ok, msg) => check(ok, msg, 409)
+const tenant = (source: string) => 'directory:v1:' + source
+const readPlan = async (): Promise<IntegrationPlan> => {
+  const current = (await get('meta', planId)) as IntegrationPlan | undefined
+  return current || { id: planId, revision: 0, sources: sourcePlan.parse({}) }
+}
+const readDirectory = async (source: string): Promise<DirectoryRecord> => {
+  const current = (await get('meta', tenant(source))) as DirectoryRecord | undefined
+  return current || { id: tenant(source), sequence: 0, links: [], departments: [] }
+}
+const unique = (s: SourcePlan): string[] =>
+  [...new Set(Object.values(s).flat().filter((value): value is string => Boolean(value)))]
+const guard = (ok: unknown, msg: string) => check(ok, msg, 409)
 export async function configuration() {
   const { revision, sources } = await readPlan()
   const directories = await Promise.all(
@@ -29,13 +68,13 @@ export async function configuration() {
     },
   }
 }
-export async function saveSources(actor, input) {
+export async function saveSources(actor: string, input: unknown) {
   const data = z.strictObject({ revision: version, sources: sourcePlan }).parse(input)
   return atomic(async () => {
     const current = await readPlan()
     guard(current.revision === data.revision, '接入配置已更新，请重新打开')
     check(new Set(data.sources.business).size === data.sources.business.length, '业务系统来源重复')
-    const changed = Object.keys(current.sources).filter(
+    const changed = (Object.keys(current.sources) as Array<keyof SourcePlan>).filter(
       (k) => JSON.stringify(current.sources[k]) !== JSON.stringify(data.sources[k]),
     )
     if (changed.length) {
@@ -46,13 +85,13 @@ export async function saveSources(actor, input) {
   })
 }
 
-function mergeDepartments(old, changes) {
+function mergeDepartments(old: DirectoryDepartment[], changes: DirectoryDepartment[]) {
   const tree = new Map(old.map((d) => [d.id, d]))
   check(new Set(changes.map((d) => d.id)).size === changes.length, '部门编号重复')
   for (const d of changes) tree.set(d.id, d)
   for (const d of changes) {
     const seen = new Set()
-    let node = d
+    let node: DirectoryDepartment | undefined = d
     while (node) {
       check(!seen.has(node.id), '部门上下级存在循环')
       seen.add(node.id)
@@ -64,13 +103,13 @@ function mergeDepartments(old, changes) {
   return tree
 }
 
-const fields = ['name', 'department', 'position', 'disabled']
-const summary = (user) =>
+const fields = ['name', 'department', 'position', 'disabled'] as const
+const summary = (user?: User | null): Record<string, string | boolean> | null =>
   user ? Object.fromEntries(fields.map((k) => [k, user[k] ?? (k === 'disabled' ? false : '')])) : null
-function authorize(ok, field) {
+function authorize(ok: unknown, field: string) {
   check(ok, '当前来源无权维护' + field, 403)
 }
-export async function importDirectory(actor, input) {
+export async function importDirectory(actor: string, input: unknown) {
   const { batch: b, confirmation } = z
     .strictObject({ batch: directoryBatch, confirmation: z.string().length(64).optional() })
     .parse(input)
@@ -84,12 +123,12 @@ export async function importDirectory(actor, input) {
     const d = await readDirectory(source)
     guard(sequence > d.sequence, '该批次已处理或版本过旧')
     const tree = mergeDepartments(d.departments, departments)
-    const byId = new Map(d.links.map((l) => [l.uid, l]))
+    const byId = new Map<string, DirectoryLink>(d.links.map((l) => [l.uid, l]))
     const bySubject = new Map(d.links.map((l) => [l.subject, l.uid]))
     const seen = new Set()
-    const users = new Map((await all('user')).map((u) => [u.id, u]))
-    const changes = [],
-      updates = []
+    const users = new Map<string, User>((await all('user') as User[]).map((u) => [u.id, u]))
+    const changes: DirectoryChange[] = [],
+      updates: User[] = []
     for (const row of members) {
       check(!seen.has(row.uid), '同一批次不能重复提交账号')
       seen.add(row.uid)
@@ -111,15 +150,16 @@ export async function importDirectory(actor, input) {
           row.name && !/^(rec-|guest-)|^(system|office|__proto__|constructor|prototype)$/.test(row.uid),
           '请填写姓名并使用有效的新账号',
         )
-      const user = old ? { ...old } : { id: row.uid, admin: false, aliases: [], department: '' }
+      const user: User = old ? { ...old } : { id: row.uid, admin: false, aliases: [], department: '' }
       if (row.name) user.name = row.name
       if (row.position !== undefined) user.position = row.position || ''
       if (row.enabled !== undefined) user.disabled = !row.enabled
-      const next = { ...link, uid: row.uid, subject: row.subject }
+      const next: DirectoryLink = { ...link, uid: row.uid, subject: row.subject }
       if (row.departmentId !== undefined) next.departmentId = row.departmentId
-      if (sources.organization === source && next.departmentId !== undefined) {
-        check(next.departmentId === null || tree.has(next.departmentId), '成员所属部门不存在')
-        user.department = tree.get(next.departmentId)?.name || ''
+      const departmentId = next.departmentId
+      if (sources.organization === source && departmentId !== undefined) {
+        check(departmentId === null || tree.has(departmentId), '成员所属部门不存在')
+        user.department = departmentId === null ? '' : tree.get(departmentId)?.name || ''
       }
       byId.set(row.uid, next)
       bySubject.set(row.subject, row.uid)
@@ -139,10 +179,11 @@ export async function importDirectory(actor, input) {
         .map((a) => a.id),
     )
     for (const link of d.links) {
-      if (seen.has(link.uid) || !renamed.has(link.departmentId)) continue
+      const departmentId = link.departmentId
+      if (seen.has(link.uid) || !departmentId || !renamed.has(departmentId)) continue
       const old = users.get(link.uid)
       if (!old || old.admin) continue
-      const user = { ...old, department: tree.get(link.departmentId).name }
+      const user: User = { ...old, department: tree.get(departmentId)?.name || '' }
       changes.push({ uid: user.id, before: summary(old), after: summary(user) })
       updates.push(user)
     }
@@ -175,31 +216,31 @@ export async function importDirectory(actor, input) {
 }
 
 // No matching by display name, email or an unverified client-supplied identity.
-export async function resolveVerifiedIdentity(input) {
+export async function resolveVerifiedIdentity(input: unknown) {
   const { source, subject } = ports.verifiedIdentity.parse(input)
   if ((await readPlan()).sources.login !== source) return null
   const link = (await readDirectory(source)).links.find((x) => x.subject === subject)
-  const user = link && (await get('user', link.uid))
+  const user = link && ((await get('user', link.uid)) as User | undefined)
   return user && !user.disabled && !user.admin ? user.id : null
 }
-export async function messageFor(kind, uid, resourceId, eventId) {
+export async function messageFor(kind: MessageKind, uid: string, resourceId: string, eventId: string) {
   const { sources } = await readPlan()
   const source = kind === 'report' ? sources.reports : sources.messages
   const user = await get('user', uid)
   if (!source || !user || user.disabled) return null
   if (kind === 'invitation') {
-    const m = await get('meeting', resourceId)
+    const m = (await get('meeting', resourceId)) as Meeting | undefined
     if (!m || !['scheduled', 'live'].includes(m.status) || !member(m, uid) || m.blocked.includes(uid))
       return null
   } else if (kind === 'task') {
-    const t = (await visibleTasks(uid)).find((t) => t.id === resourceId)
+    const t = (await visibleTasks(uid) as Task[]).find((t) => t.id === resourceId)
     if (!t || ![t.owner, t.host, ...(t.collaborators || [])].includes(uid)) return null
-    const m = await get('meeting', t.mid)
+    const m = (await get('meeting', t.mid)) as Meeting | undefined
     if (!m || m.blocked.includes(uid) || m.status !== 'published') return null
   } else if (kind === 'report') {
     const snap = await db
       .prepare('SELECT project_id,period,from_day FROM report_snapshots WHERE owner_id=? AND id=?')
-      .get(uid, resourceId)
+      .get(uid, resourceId) as ReportSnapshot | undefined
     if (!snap) return null
     const { readReport } = await import('./reports.js')
     await readReport(uid, {
@@ -212,13 +253,13 @@ export async function messageFor(kind, uid, resourceId, eventId) {
   const recipient = (await readDirectory(source)).links.find((x) => x.uid === uid)?.subject
   return recipient ? ports.message.parse({ source, eventId, recipient, kind, resourceId }) : null
 }
-export async function businessReference(actor, input) {
+export async function businessReference(actor: string, input: unknown) {
   const ref = ports.businessRef.parse(input)
   authorize((await readPlan()).sources.business.includes(ref.source), '业务关联')
-  const user = await get('user', actor)
+  const user = (await get('user', actor)) as User | undefined
   authorize(user && !user.disabled, '业务关联')
   const { projectIndex } = await import('./issues.js')
-  const scope = await projectIndex(ref.projectId, actor)
+  const scope = (await projectIndex(ref.projectId, actor)) as ProjectScope
   authorize(
     scope.meetings.some((m) => !ref.meetingId || m.id === ref.meetingId),
     '业务关联',
