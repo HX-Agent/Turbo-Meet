@@ -25,7 +25,7 @@ import {
   meetingHistory,
 } from './db.js'
 import { prior, taskChange } from './domain.js'
-import { day, plus, analyze } from './extract.js'
+import { day, plus, analyze } from './extract.ts'
 import { transcribe } from './audio.ts'
 import { observe, stopAgent } from './agent.ts'
 import { connected, exchangeTask, externalTask } from './task-port.ts'

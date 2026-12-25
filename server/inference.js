@@ -1,7 +1,7 @@
 import { fork } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
-import { day, rules, normalize, similar, due } from './extract.js'
+import { day, rules, normalize, similar, due } from './extract.ts'
 
 function infer(data) {
   return new Promise((resolve, reject) => {

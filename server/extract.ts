@@ -1,11 +1,50 @@
 import { randomUUID } from 'node:crypto'
-import { summarize } from './agent-model.ts'
+import { summarize, type Member, type Row, type Draft } from './agent-model.ts'
 import { cfg } from './config.ts'
 import { measured } from './models.ts'
-export const day = (t = Date.now()) => new Date(Number(t) + 8 * 3600000).toISOString().slice(0, 10)
-export const plus = (date, n) => new Date(Date.parse(date) + 86400000 * n).toISOString().slice(0, 10)
-export const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && plus(s, 0) === s
-export function due(text, date) {
+type User = Member & { aliases?: string[] }
+type TranscriptRow = Row & { source?: string; track?: string }
+type ItemKind = Draft['items'][number]['kind']
+type CandidateItem = {
+  kind: ItemKind
+  title: string
+  reason?: string
+  owner?: string | null
+  due?: string | null
+  refs: string[]
+  state?: 'include' | 'hold' | 'omit'
+}
+export type NormalizedItem = {
+  id: string
+  kind: ItemKind
+  title: string
+  reason: string
+  refs: string[]
+  owner: string
+  due: string
+  candidates: string[]
+  target: string
+  collaborators: string[]
+  state: 'include' | 'hold' | 'omit'
+}
+type PreviousTask = { id: string; title: string }
+type AnalysisMeeting = {
+  started?: string | number
+  start?: string | number
+  useAI: boolean
+  aiLocal?: boolean
+  status?: string
+  modelPlan?: { text?: { ref?: string; model?: string } | null }
+}
+const lastMatching = <T>(values: T[], predicate: (value: T) => boolean) => {
+  for (let i = values.length - 1; i >= 0; i--) if (predicate(values[i])) return values[i]
+  return undefined
+}
+export const day = (t: string | number = Date.now()) =>
+  new Date(Number(t) + 8 * 3600000).toISOString().slice(0, 10)
+export const plus = (date: string, n: number) => new Date(Date.parse(date) + 86400000 * n).toISOString().slice(0, 10)
+export const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && plus(s, 0) === s
+export function due(text: string, date: string): string {
   const full = text.match(/(?:(20\d\d)[-年/.])?(\d{1,2})[-月/.](\d{1,2})日?/)
   if (full) {
     const d = [full[1] || date.slice(0, 4), ...full.slice(2).map((x) => x.padStart(2, '0'))].join('-')
@@ -22,8 +61,8 @@ export function due(text, date) {
   }
   return ''
 }
-export function parseText(text) {
-  const rows = []
+export function parseText(text: string): TranscriptRow[] {
+  const rows: TranscriptRow[] = []
   let at = null,
     who = ''
   for (let line of text.split(/\r?\n/)) {
@@ -51,8 +90,8 @@ export function parseText(text) {
   }
   return rows
 }
-const terms = (u) => [u.name, ...u.aliases].filter(Boolean)
-function owners(text, users) {
+const terms = (u: User): string[] => [u.name, ...(u.aliases || [])].filter(Boolean)
+function owners(text: string, users: User[]): string[] {
   const hits = users
     .flatMap((u) => terms(u).map((name) => ({ index: text.indexOf(name), name, u })))
     .filter((h) => h.index >= 0)
@@ -60,13 +99,13 @@ function owners(text, users) {
   if (!hits.length) return []
   return hits.filter((h) => h.index === hits[0].index && h.name === hits[0].name).map((h) => h.u.id)
 }
-const key = (t) => t.replace(/[\p{P}\s]|安排|提交|完成|负责|提供|交付|确认|跟进|推进/gu, '')
-export function similar(a, b) {
+const key = (t: string) => t.replace(/[\p{P}\s]|安排|提交|完成|负责|提供|交付|确认|跟进|推进/gu, '')
+export function similar(a: string, b: string): boolean {
   const x = key(a),
     y = key(b)
   if (Math.min(x.length, y.length) < 2) return false
   if (x.includes(y) || y.includes(x)) return true
-  const grams = (s) => new Set([...s].slice(1).map((_, i) => s.slice(i, i + 2)))
+  const grams = (s: string) => new Set([...s].slice(1).map((_, i) => s.slice(i, i + 2)))
   const A = grams(x),
     B = grams(y)
   return [...A].filter((g) => B.has(g)).length / Math.max(A.size, B.size) >= 0.5
@@ -74,12 +113,17 @@ export function similar(a, b) {
 // A proposal, open question or reported intention is never a confirmed act.
 const uncertain =
   /暂不决定|推迟决定|尚无结论|无结论|未定|没定|暂未定|尚未定|尚无定论|先不决定|[?？]|(?:尚未|还未|暂未|未能|没(?:有)?|未|不(?:能|做|作)?|并非|无法)(?:正式|最终|作出|做出|形成|达成|作|做|下|能|有){0,3}(?:决定|决策|定论|结论|拍板|同意|通过|确定)|是否|能否|待(?:定|确认|讨论|决策)|还需讨论|再(?:做|作)?决定|再讨论|取决于|如果|假如|据说|听说|建议|提议|拟决定|打算|考虑一下/
-export function normalize(items, rows, users, previous) {
-  const result = []
+export function normalize(
+  items: CandidateItem[],
+  rows: TranscriptRow[],
+  users: User[],
+  previous: PreviousTask[],
+): NormalizedItem[] {
+  const result: NormalizedItem[] = []
   for (const item of items) {
     const refs = rows.filter((r) => item.refs.includes(r.id))
     if (!refs.length || !item.title.trim()) continue
-    const text = refs.at(-1).text
+    const text = refs[refs.length - 1].text
     const kind =
       item.kind === 'decision' && (uncertain.test(item.title) || uncertain.test(text.split(/[，。；]/, 1)[0]))
         ? 'question'
@@ -95,7 +139,7 @@ export function normalize(items, rows, users, previous) {
       reason: (item.reason || '').slice(0, 1000),
       refs: refs.map((s) => s.id),
       owner: item.kind === 'task' ? owner : '',
-      due: item.kind === 'task' && isDate(item.due || '') ? item.due : '',
+      due: item.kind === 'task' && isDate(item.due || '') ? item.due || '' : '',
       candidates: matches.map((t) => t.id),
       target: '',
       collaborators: [],
@@ -104,14 +148,19 @@ export function normalize(items, rows, users, previous) {
   }
   return result
 }
-export function rules(rows, date, users, previous = []) {
-  const items = []
+export function rules(
+  rows: TranscriptRow[],
+  date: string,
+  users: User[],
+  previous: PreviousTask[] = [],
+) {
+  const items: CandidateItem[] = []
   for (const row of rows) {
     for (let s of row.text
       .split(/[。；;\n]/)
       .map((s) => s.trim())
       .filter(Boolean)) {
-      const add = (kind, title, reason = '', extra = {}) =>
+      const add = (kind: ItemKind, title: string, reason = '', extra: Partial<CandidateItem> = {}) =>
         items.push({ kind, title: title.trim(), reason, refs: [row.id], ...extra })
       if (/再讨论|再(?:做|作)?决定|暂时不定|留待|待下次/.test(s)) {
         add('question', s)
@@ -140,10 +189,10 @@ export function rules(rows, date, users, previous = []) {
         add('question', s)
         continue
       }
-      const last = items.findLast((i) => i.kind === 'task' && i.state !== 'omit')
+      const last = lastMatching(items, (i) => i.kind === 'task' && i.state !== 'omit')
       if (/^(取消|撤销|不用做|先不做了|这项取消)/.test(s)) {
         const item =
-          items.findLast((i) => i.kind === 'task' && similar(i.title, s)) ||
+          lastMatching(items, (i) => i.kind === 'task' && similar(i.title, s)) ||
           (/^取消(了|上述任务|上一项)?$|这项取消|不用做|先不做了/.test(s) ? last : null)
         if (item) {
           item.state = 'omit'
@@ -207,7 +256,7 @@ export function rules(rows, date, users, previous = []) {
         .replace(/^[，,：:\s]*(请|负责|牵头|来|我来|我会)?[，,：:\s]*/, '')
         .trim()
       const update =
-        corrected && (items.findLast((i) => i.kind === 'task' && similar(i.title, title)) || last)
+        corrected && (lastMatching(items, (i) => i.kind === 'task' && similar(i.title, title)) || last)
       if (update) {
         update.refs.push(row.id)
         update.due = dateString || update.due
@@ -230,7 +279,13 @@ export function rules(rows, date, users, previous = []) {
   }
 }
 
-export async function analyze(m, users, previous, rows, options = {}) {
+export async function analyze(
+  m: AnalysisMeeting,
+  users: User[],
+  previous: PreviousTask[],
+  rows: TranscriptRow[],
+  options: Record<string, unknown> = {},
+) {
   const date = day(m.started || m.start)
   if (!m.useAI) return rules(rows, date, users, previous)
   if (m.aiLocal) {
@@ -243,7 +298,13 @@ export async function analyze(m, users, previous, rows, options = {}) {
       return { ...rules(rows, date, users, previous), engine: '本地规则 · 小模型运行失败' }
     }
   }
-  const draft = await summarize({ date, users, rows, ...options, meeting: m })
+  const draft = await summarize({
+    date,
+    users,
+    rows,
+    ...options,
+    meeting: m as Parameters<typeof summarize>[0]['meeting'],
+  })
   const items = normalize(draft.items, rows, users, previous)
   for (const item of items)
     if (

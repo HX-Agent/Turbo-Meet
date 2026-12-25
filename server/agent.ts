@@ -3,7 +3,7 @@ import { memoryAnswer, memoryIntent } from './issues.js'
 import { signalManagers } from './roles.js'
 import { cfg } from './config.ts'
 import { liveMeetings, audit, check, get, now, people, visibleTasks } from './db.js'
-import { analyze, day, rules } from './extract.js'
+import { analyze, day, rules } from './extract.ts'
 import { aliases, askModel, type Member, type Row, type Draft } from './agent-model.ts'
 import type { TextMeeting } from './models.ts'
 

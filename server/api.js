@@ -56,7 +56,7 @@ import {
   setProcessing,
   resolveItem,
 } from './domain.js'
-import { parseText } from './extract.js'
+import { parseText } from './extract.ts'
 import { ask, observe, preview, refreshPreview, stopAgent } from './agent.ts'
 import * as live from './live.js'
 import { convert } from './audio.ts'

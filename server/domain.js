@@ -22,7 +22,7 @@ import {
 } from './db.js'
 import { cfg } from './config.ts'
 import { pinModels } from './models.ts'
-import { isDate, day, similar, parseText, rules, plus } from './extract.js'
+import { isDate, day, similar, parseText, rules, plus } from './extract.ts'
 
 const name = z.string().trim().min(1).max(120)
 const ids = z.array(name).max(200)

@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { cfg } from './config.ts'
 import { db, atomic, all, check, signal, member, meeting, visibleTasks, id, now } from './db.js'
 import { canSign } from './domain.js'
-import { similar, day } from './extract.js'
+import { similar, day } from './extract.ts'
 
 if (!cfg.serverMode)
   db.exec(`CREATE TABLE IF NOT EXISTS issue_events (
