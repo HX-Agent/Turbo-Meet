@@ -22,7 +22,7 @@ const { cfg, media } = await import('../server/config.ts')
 const { setProcessing } = await import('../server/domain.js')
 const { get, put, db, userToken, now, update, enqueue } = await import('../server/db.js')
 const { tick } = await import('../server/jobs.js')
-const { wav } = await import('../server/audio.js')
+const { wav } = await import('../server/audio.ts')
 const { loadProfiles, pruneCalls } = await import('../server/models.ts')
 let failAudio = 0,
   pauseNextSpeech,

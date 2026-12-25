@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { media } from './config.ts'
-import { wav } from './audio.js'
+import { wav } from './audio.ts'
 import { measured, requireOK, resolveProfile, type Profile } from './models.ts'
 import { z } from 'zod'
 
@@ -20,7 +20,11 @@ async function recognize(
     operation,
     async () => {
       const form = new FormData()
-      form.set('file', new Blob([wav(bytes.length), bytes], { type: 'audio/wav' }), 'segment.wav')
+      form.set(
+        'file',
+        new Blob([wav(bytes.length) as unknown as BlobPart, bytes], { type: 'audio/wav' }),
+        'segment.wav',
+      )
       form.set('model', profile.model)
       form.set('language', 'zh')
       form.set('response_format', 'json')

@@ -20,6 +20,7 @@ Object.assign(process.env, {
 })
 const { app } = await import('../server/api.js')
 const { cfg, hasASR, media } = await import('../server/config.ts')
+const { wav, transcribe } = await import('../server/audio.ts')
 const { get, all, now, put, db, hash, enqueue } = await import('../server/db.js')
 const { seed } = await import('../server/domain.js')
 const { tick, sweep, remindTasks } = await import('../server/jobs.js')
@@ -56,6 +57,16 @@ async function draft(mid, text) {
   assert.ok(await tick('media'))
   return await host(key)
 }
+test('音频边界 · WAV 头字段稳定', () => {
+  const header = wav(3200)
+  assert.equal(header.length, 44)
+  assert.equal(header.toString('ascii', 0, 4), 'RIFF')
+  assert.equal(header.toString('ascii', 8, 12), 'WAVE')
+  assert.equal(header.readUInt32LE(40), 3200)
+})
+test('音频边界 · 本地模型缺失时明确报错', { skip: hasASR() }, async () => {
+  await assert.rejects(transcribe({ id: 'missing', offset: 0, speaker: '未知' }), /缺少本地中文转写模型/)
+})
 test('V1.4 否定、待议及明确意见不进入决策，目的、议题和观点可追溯', () => {
   for (const text of [
     '我们还没有决定是否采用方案A',

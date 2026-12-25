@@ -4,7 +4,20 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { cfg, media, modelFile, hasASR } from './config.ts'
 
-export function wav(bytes) {
+type AudioFile = { path: string; format: string }
+type AudioTrack = { id: string; speaker: string; offset: number }
+type RecognizerStream = {
+  acceptWaveform(input: { samples: Float32Array; sampleRate: number }): void
+}
+type Recognizer = {
+  createStream(): RecognizerStream
+  decodeAsync(stream: RecognizerStream): Promise<{ text: string }>
+}
+type RecognizerApi = {
+  OfflineRecognizer: new (config: unknown) => Recognizer
+}
+
+export function wav(bytes: number): Buffer {
   const b = Buffer.alloc(44)
   b.write('RIFF')
   b.writeUInt32LE(36 + bytes, 4)
@@ -20,9 +33,9 @@ export function wav(bytes) {
   b.writeUInt32LE(bytes, 40)
   return b
 }
-export async function convert(file, output) {
+export async function convert(file: AudioFile, output: string): Promise<void> {
   const { default: ffmpeg } = await import('@ffmpeg-installer/ffmpeg')
-  await new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     const proc = spawn(
       ffmpeg.path,
       [
@@ -68,14 +81,15 @@ export async function convert(file, output) {
     )
   })
 }
-let recognizer
+let recognizer: Recognizer | undefined
 // Share one native recognizer. Queue individual utterances so a long recording
 // can yield to another meeting without running overlapping native decodes.
 let decoding = Promise.resolve()
-async function decode(samples) {
+async function decode(samples: Float32Array): Promise<{ text: string }> {
   if (!recognizer) {
     const { default: api } = await import('sherpa-onnx-node')
-    recognizer = new api.OfflineRecognizer({
+    const typedApi = api as unknown as RecognizerApi
+    recognizer = new typedApi.OfflineRecognizer({
       modelConfig: {
         paraformer: { model: modelFile() },
         tokens: path.join(cfg.model, 'tokens.txt'),
@@ -88,7 +102,7 @@ async function decode(samples) {
   stream.acceptWaveform({ samples, sampleRate: 16000 })
   return recognizer.decodeAsync(stream)
 }
-export async function transcribe(track, from = 0, to = Infinity) {
+export async function transcribe(track: AudioTrack, from = 0, to = Infinity) {
   if (!hasASR()) throw Error('缺少本地中文转写模型，请安装后重试')
   const file = path.join(media, track.id + '.wav')
   const len = Math.min((fs.statSync(file).size - 44) / 32000, to)

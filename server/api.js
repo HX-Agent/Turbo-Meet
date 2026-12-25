@@ -59,7 +59,7 @@ import {
 import { parseText } from './extract.js'
 import { ask, observe, preview, refreshPreview, stopAgent } from './agent.ts'
 import * as live from './live.js'
-import { convert } from './audio.js'
+import { convert } from './audio.ts'
 import {
   chair,
   manages,

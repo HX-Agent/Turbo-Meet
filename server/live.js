@@ -3,7 +3,7 @@ import { cfg, media, hasLK, hasASR } from './config.ts'
 import fs from 'node:fs'
 import path from 'node:path'
 import { atomic, check, id, now, get, update, enqueue, audit } from './db.js'
-import { wav } from './audio.js'
+import { wav } from './audio.ts'
 const active = new Map()
 export const finishRecordings = () => Promise.allSettled([...active.values()].map((stop) => stop()))
 // PCM16 mono at 16 kHz. Prefer a speech pause to an arbitrary fixed cut.
