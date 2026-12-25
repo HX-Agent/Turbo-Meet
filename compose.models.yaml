@@ -1,0 +1,9 @@
+# Optional. Server-side file contains approved endpoints, model names and credentials.
+services:
+  api:
+    environment:
+      MODEL_PROFILES_FILE: /run/secrets/model_profiles
+    secrets: [model_profiles]
+secrets:
+  model_profiles:
+    file: "${SERVER_ROOT:?}/secrets/model_profiles.json"

@@ -1,0 +1,10 @@
+{
+  "name": "ameet-local-inference",
+  "type": "module",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "@node-llama-cpp/win-x64": "3.22.4",
+    "node-llama-cpp": "3.22.4"
+  }
+}

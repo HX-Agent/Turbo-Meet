@@ -1,0 +1,30 @@
+{
+ auto_https disable_redirects
+ default_sni {$MEET_HOST}
+ admin off
+}
+https://{$MEET_HOST} {
+ tls {$TLS_MODE:internal}
+ header {
+   X-Content-Type-Options nosniff
+   X-Frame-Options DENY
+   Referrer-Policy no-referrer
+   Permissions-Policy "camera=(self), microphone=(self), display-capture=(self)"
+ }
+ @rtc path /rtc /rtc/* /settings/regions
+ handle @rtc {
+  reverse_proxy livekit:7880
+ }
+ handle /api/* {
+  request_body {
+   max_size 305MB
+  }
+  reverse_proxy api:3860 {
+   flush_interval -1
+  }
+ }
+ handle {
+  root * /srv
+  file_server
+ }
+}

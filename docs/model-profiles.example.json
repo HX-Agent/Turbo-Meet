@@ -1,0 +1,18 @@
+[
+  {
+    "id": "text-primary",
+    "label": "公司批准的文字分析服务",
+    "kind": "llm",
+    "url": "https://example.invalid/v1/chat/completions",
+    "model": "replace-with-text-model-version",
+    "key": "replace-with-server-secret"
+  },
+  {
+    "id": "audio-primary",
+    "label": "公司批准的语音识别服务",
+    "kind": "asr",
+    "url": "https://example.invalid/v1/audio/transcriptions",
+    "model": "replace-with-asr-model-version",
+    "key": "replace-with-server-secret"
+  }
+]

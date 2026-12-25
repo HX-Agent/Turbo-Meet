@@ -1,0 +1,21 @@
+name: ameet-internet
+services:
+  livekit:
+    image: livekit/livekit-server@sha256:b0d5e14b41154c43a4b0128f58f82be2aa2ed1eaddbc4bb9aec2913b4fc23df2
+    command:
+      - --config-body
+      - |
+        port: 7980
+        rtc:
+          tcp_port: 7981
+          udp_port: 7982
+          node_ip: ${AMEET_ICE:-127.0.0.1}
+          use_external_ip: false
+          enable_loopback_candidate: false
+          use_ice_lite: true
+        keys:
+          ${LIVEKIT_KEY:?start from start-internet.cmd}: ${LIVEKIT_SECRET:?start from start-internet.cmd}
+    ports:
+      - "127.0.0.1:7980:7980"
+      - "127.0.0.1:7981:7981"
+      - "127.0.0.1:7982:7982/udp"

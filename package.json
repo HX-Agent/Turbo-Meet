@@ -1,0 +1,57 @@
+{
+  "name": "ameet",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.16"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && vite build",
+    "start": "node --experimental-strip-types --disable-warning=ExperimentalWarning server/main.js",
+    "dev": "vite",
+    "test": "node --experimental-strip-types --test --test-concurrency=1 test/*.test.js",
+    "mcp": "node server/mcp.js",
+    "setup": "node scripts/setup.js",
+    "check": "node scripts/check.js",
+    "launch": "node --experimental-strip-types scripts/start.js",
+    "backup": "node scripts/backup.js",
+    "models": "node scripts/models.js",
+    "media": "node scripts/media.js",
+    "diarization": "node --experimental-strip-types scripts/diarization.js",
+    "test:browser": "node --experimental-strip-types scripts/browser-test.js",
+    "test:dual": "node test/run-dual.mjs",
+    "test:llm": "node --experimental-strip-types scripts/inference-test.js",
+    "test:20": "node scripts/room-size.js"
+  },
+  "dependencies": {
+    "@ffmpeg-installer/ffmpeg": "^1.1.0",
+    "@livekit/components-react": "^2.9.26",
+    "@livekit/components-styles": "^1.2.0",
+    "@livekit/rtc-node": "^1.2.4",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "csv-parse": "^6.2.1",
+    "express": "^5.3.0",
+    "livekit-client": "^2.26.3",
+    "livekit-server-sdk": "^2.20.2",
+    "lucide-react": "^0.545.0",
+    "multer": "^2.5.0",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sharp": "0.35.6",
+    "sherpa-onnx-node": "^2.0.4",
+    "ws": "8.23.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@vitejs/plugin-react": "^5.2.0",
+    "playwright-core": "^1.66.0",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8"
+  }
+}

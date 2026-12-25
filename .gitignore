@@ -1,0 +1,15 @@
+node_modules/
+.cache/
+data/
+.env
+dist/
+models/
+.local/
+*.log
+
+backups/
+private-data/
+output/
+bg/
+*.zip
+*.docx

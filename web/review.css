@@ -1,0 +1,53 @@
+.addReviewItem {
+  margin: 10px 0;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.addReviewItem select {
+  width: auto;
+  font-weight: 600;
+  color: #5840d7;
+  margin-left: auto;
+}
+.referencePicker {
+  margin: 8px 0;
+  font-size: 13px;
+}
+.referencePicker summary,
+.attendanceBlock summary {
+  cursor: pointer;
+  color: var(--accent, #12675d);
+  font-weight: 600;
+}
+.referencePicker input[type='search'] {
+  margin: 8px 0;
+}
+.referenceRows {
+  max-height: 248px;
+  overflow: auto;
+  padding: 4px 8px;
+  background: #f6f9fb;
+  border-radius: 8px;
+}
+.referenceRows label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 0;
+  line-height: 1.6;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.referenceRows input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin-top: 3px;
+}
+.decisionSigned {
+  color: #146c53;
+  font-weight: 600;
+}
+.attendanceBlock .row {
+  padding: 5px 0;
+}

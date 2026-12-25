@@ -1,0 +1,13 @@
+# Optional HTTPS task bridge. Never add this override to the default deployment.
+services:
+  api:
+    environment:
+      TASK_API: ${AMEET_TASK_API:?Set the HTTPS task adapter endpoint}
+      TASK_CONNECTION: ${AMEET_TASK_CONNECTION:?Set a stable connection ID per tenant}
+      TASK_LABEL: ${AMEET_TASK_LABEL:-}
+      TASK_PROJECTS: ${AMEET_TASK_PROJECTS:?Set an explicit JSON project list}
+      TASK_TOKEN_FILE: /run/secrets/task_token
+    secrets: [task_token]
+secrets:
+  task_token:
+    file: "${SERVER_ROOT:?}/secrets/task_token"

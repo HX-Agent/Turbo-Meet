@@ -1,0 +1,11 @@
+# Explicit opt-in override. Keep the real API credential outside the workspace.
+services:
+  api:
+    environment:
+      LLM_URL: ${AMEET_CLOUD_URL:?Set the HTTPS chat completions endpoint}
+      LLM_MODEL: ${AMEET_CLOUD_MODEL:?Set the provider model name}
+      LLM_KEY_FILE: /run/secrets/cloud_llm
+    secrets: [cloud_llm]
+secrets:
+  cloud_llm:
+    file: "${SERVER_ROOT:?}/secrets/cloud_llm"

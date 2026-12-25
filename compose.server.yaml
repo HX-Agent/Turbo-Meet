@@ -1,0 +1,104 @@
+name: ameet-lan
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: local
+    options: {max-size: "10m", max-file: "3"}
+x-app: &app
+  image: ameet-server-api:pilot
+  build: {context: ., dockerfile: deploy/docker/Dockerfile, target: api}
+  user: "${APP_UID:-1000}:${APP_GID:-1000}"
+  init: true
+services:
+  postgres:
+    <<: *common
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_DB: ameet
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_owner
+    secrets: [db_owner]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U postgres -d ameet -h 127.0.0.1"]
+      interval: 5s
+      timeout: 4s
+      retries: 18
+  migrate:
+    <<: *app
+    restart: "no"
+    depends_on:
+      postgres: {condition: service_healthy}
+    command: ["node","deploy/docker/migrate.js"]
+    environment:
+      PGHOST: postgres
+      PGDATABASE: ameet
+      PGUSER: postgres
+      PGPASSWORD_FILE: /run/secrets/db_owner
+      APP_PASSWORD_FILE: /run/secrets/db_app
+    secrets: [db_owner, db_app]
+  livekit:
+    <<: *common
+    image: livekit/livekit-server@sha256:b0d5e14b41154c43a4b0128f58f82be2aa2ed1eaddbc4bb9aec2913b4fc23df2
+    command: ["--config","/run/secrets/livekit_yaml"]
+    secrets: [livekit_yaml]
+    ports:
+      - "${LAN_IP:?}:${RTC_TCP:?}:${RTC_TCP}/tcp"
+      - "${LAN_IP:?}:${RTC_UDP:?}:${RTC_UDP}/udp"
+  api:
+    <<: [*app,*common]
+    stop_grace_period: 60s
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      livekit: {condition: service_started}
+    environment:
+      AMEET_SERVER: "1"
+      DEMO: "false"
+      AMEET_INTERNET_TRIAL: "0"
+      HOST: 0.0.0.0
+      PORT: "3860"
+      BASE_URL: ${BASE_URL:?}
+      DATA_DIR: /state
+      PGHOST: postgres
+      PGDATABASE: ameet
+      PGUSER: ameet_app
+      PGPASSWORD_FILE: /run/secrets/db_app
+      LIVEKIT_INTERNAL_URL: ws://livekit:7880
+      LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:?}
+      LIVEKIT_KEY_FILE: /run/secrets/lk_key
+      LIVEKIT_SECRET_FILE: /run/secrets/lk_secret
+      RETENTION_DAYS: ${RETENTION_DAYS:-30}
+      ASR_MODEL_DIR: /models
+      LOCAL_AI: ${LOCAL_AI:-false}
+      DECISION_APPROVERS: ${DECISION_APPROVERS:-}
+    volumes:
+      - "${SERVER_ROOT:?}/media:/state/media"
+      - "${SERVER_ROOT}/models:/models:ro"
+    secrets: [db_app,lk_key,lk_secret]
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3860/readyz').then(r=>process.exit(r.ok?0:1))"]
+      interval: 10s
+      timeout: 6s
+      retries: 8
+      start_period: 12s
+  gateway:
+    <<: *common
+    image: ameet-server-gateway:pilot
+    build: {context: ., dockerfile: deploy/docker/Dockerfile, target: gateway}
+    depends_on:
+      api: {condition: service_healthy}
+    environment:
+      MEET_HOST: ${MEET_HOST:?}
+    ports: ["${LAN_IP}:${HTTPS_PORT:?}:443/tcp"]
+    volumes:
+      - caddydata:/data
+      - caddyconfig:/config
+volumes:
+  pgdata:
+  caddydata:
+  caddyconfig:
+secrets:
+  db_app: {file: "${SERVER_ROOT}/secrets/db_app"}
+  db_owner: {file: "${SERVER_ROOT}/secrets/db_owner"}
+  lk_key: {file: "${SERVER_ROOT}/secrets/lk_key"}
+  lk_secret: {file: "${SERVER_ROOT}/secrets/lk_secret"}
+  livekit_yaml: {file: "${SERVER_ROOT}/secrets/livekit.yaml"}

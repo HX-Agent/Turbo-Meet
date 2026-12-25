@@ -1,0 +1,77 @@
+.videoArea {
+  display: flex;
+  position: relative;
+  height: 100%;
+  flex-direction: column;
+  min-height: 0;
+}
+.gridArea {
+  flex: 1;
+  min-height: 0;
+  padding: 5px;
+}
+.spotlight {
+  height: 100%;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.film {
+  display: flex;
+  gap: 8px;
+  overflow: auto;
+  height: 120px;
+}
+.film .lk-participant-tile {
+  min-width: 170px;
+  max-width: 240px;
+}
+.liveChat {
+  position: absolute;
+  bottom: 88px;
+  right: 12px;
+  color: var(--ink);
+  background: #fff;
+  padding: 16px;
+  border-radius: 14px;
+  width: min(330px, 92%);
+  display: flex;
+  flex-direction: column;
+  height: 60%;
+  box-shadow: 0 3px 18px #0003;
+}
+.chatScroll {
+  flex: 1;
+  overflow: auto;
+}
+.rtcStatus {
+  padding: 12px;
+  text-align: center;
+  color: #ffdfaf;
+}
+.stage .lk-participant-placeholder {
+  background: linear-gradient(145deg, #272847, #1a1b2c);
+}
+.stage .lk-participant-placeholder svg {
+  max-width: 35%;
+  max-height: 35%;
+  opacity: 0.74;
+  color: #b3aceb;
+}
+.stage .lk-control-bar button:hover {
+  color: white;
+}
+.stage .lk-control-bar .lk-button {
+  border: none;
+}
+@media (max-width: 750px) {
+  .lk-control-bar button span {
+    display: none;
+  }
+  .stage .lk-control-bar {
+    gap: 5px;
+  }
+  .stage .lk-control-bar .lk-button {
+    padding: 9px;
+  }
+}

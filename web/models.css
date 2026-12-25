@@ -1,0 +1,60 @@
+.models {
+  margin-top: 18px;
+  overflow-wrap: anywhere;
+}
+.models > button.text {
+  font-weight: 600;
+  padding-left: 0;
+}
+.modelChoices,
+.modelUsage {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.modelChoices > div,
+.modelUsage {
+  background: #f6f6fc;
+  border: 1px solid var(--border);
+  padding: 16px;
+  border-radius: 12px;
+}
+.modelChoices > div {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.modelChoices button {
+  justify-self: start;
+}
+.modelChoices select {
+  min-width: 0;
+  width: 100%;
+}
+.modelActions {
+  margin-top: 16px;
+  flex-wrap: wrap;
+  align-items: end;
+}
+.modelActions label {
+  margin: 0;
+}
+.modelUsage {
+  margin: 10px 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.models details {
+  margin-top: 16px;
+  font-size: 13px;
+}
+.models summary {
+  cursor: pointer;
+  color: var(--purple);
+}
+@media (max-width: 700px) {
+  .modelChoices,
+  .modelUsage {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

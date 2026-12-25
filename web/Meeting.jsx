@@ -1,0 +1,1039 @@
+import { References, Decision, Attendance } from './ReviewDetails'
+import DeviceCheck from './DeviceCheck'
+import { IssuePanel } from './Issues'
+import React, { useState, useRef, useEffect, useMemo } from 'react'
+import MeetingAgent from './MeetingAgent'
+import {
+  ArrowLeft,
+  Video,
+  FileUp,
+  Plus,
+  UserPlus,
+  Headphones,
+  Download,
+  BookOpen,
+  ArrowUpRight,
+  LoaderCircle,
+  Send,
+  Save,
+  RefreshCw,
+  MonitorPlay,
+} from 'lucide-react'
+import {
+  useApp,
+  useLeaveGuard,
+  go,
+  day,
+  time,
+  fmt,
+  stamp,
+  kinds,
+  stateNames,
+  Avatar,
+  Badge,
+  Empty,
+  TaskRow,
+  PeopleSelect,
+  api,
+} from './common'
+function Lobby({ m, host }) {
+  const manage = m.status === 'live' ? m.permissions?.manage : host
+  const { config, uid, user, tasks, meetings, setPanel, run, join, busy } = useApp()
+  const [consent, setConsent] = useState(false)
+  const [audioConsent, agreeAudio] = useState(false)
+  const upcoming = tasks.filter(
+    (t) => t.project_id === m.project_id && !['done', 'cancelled'].includes(t.status),
+  )
+  const unresolved = meetings
+    .filter((x) => x.id !== m.id && x.project_id === m.project_id && x.status === 'published')
+    .flatMap((x) => x.unresolved || [])
+  const action = (op, data = {}) => run(() => api('meetings/' + m.id + '/' + op, data))
+  return (
+    <div className="columns">
+      <div className="stack">
+        <section className="card">
+          <h2>议程与项目背景</h2>
+          <p className="pre">{m.agenda || '未设置议程'}</p>
+          {m.context && Object.keys(m.context).length > 0 && <pre>{JSON.stringify(m.context, null, 2)}</pre>}
+          <h3>上次未完事项</h3>
+          {upcoming.map((t) => (
+            <TaskRow key={t.id} t={t} />
+          ))}
+          {unresolved.map((s, i) => (
+            <p className="hint" key={i}>
+              {s}
+            </p>
+          ))}
+          {!upcoming.length && !unresolved.length && <p>这个项目暂无未完成事项。</p>}
+        </section>
+        <section className="card">
+          <div className="row">
+            <h2>
+              参会人 <small>{m.participants.length + 1} 人</small>
+            </h2>
+            {m.permissions?.invite && (
+              <button onClick={() => setPanel({ invite: true })}>
+                <UserPlus />
+                邀请成员
+              </button>
+            )}
+          </div>
+          {[m.host, ...m.participants].map((id) => (
+            <div className="line" key={id}>
+              <Avatar uid={id} />
+              <div className="grow">
+                {user(id).name} <small>{user(id).department}</small>
+              </div>
+              <span className="muted">
+                {m.unavailable?.includes(id)
+                  ? '已移出'
+                  : id === (m.chair || m.host)
+                    ? '主持人'
+                    : id === m.host
+                      ? '参会人'
+                      : m.rsvp[id] === 'pending'
+                        ? '待回复'
+                        : stateNames[m.rsvp[id]]}
+              </span>
+            </div>
+          ))}
+        </section>
+      </div>
+      <section className="card lobbyControls">
+        <div className="glyph draft">
+          <MonitorPlay />
+        </div>
+        <h2 className="space">会前准备</h2>
+        <p>加入后默认关闭摄像头和麦克风，可在会议中随时开启。</p>
+        <DeviceCheck />
+        {!host && (
+          <div className="inline">
+            <button
+              disabled={m.rsvp[uid] === 'accepted'}
+              onClick={() => action('rsvp', { choice: 'accepted' })}
+            >
+              接受邀请
+            </button>
+            <button
+              disabled={m.rsvp[uid] === 'declined'}
+              onClick={() => action('rsvp', { choice: 'declined' })}
+            >
+              拒绝邀请
+            </button>
+          </div>
+        )}
+        <small>系统记录在线区间，会议创建者可查看内部成员时长。连接记录保留 {config.days} 天。</small>
+        {(m.record || m.useAI) && (
+          <label className="check hint">
+            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+            同意
+            {m.record ? '本次会议录音、转写，发布后成员可查看，原始资料保留 ' + config.days + ' 天。' : ''}
+            {m.liveAI
+              ? '会中及会后向云端发送经代号处理的会议文字，用于整理及主持人问答。'
+              : m.useAI
+                ? m.aiLocal
+                  ? '本机模型整理会议。'
+                  : '会后将会议文字发给云端整理。'
+                : ''}
+          </label>
+        )}
+        {m.modelPlan?.audio && (
+          <label className="check hint">
+            <input type="checkbox" checked={audioConsent} onChange={(e) => agreeAudio(e.target.checked)} />
+            同意将原始音频发送至 {m.modelPlan.audio.label}（{m.modelPlan.audio.model}）转写。
+          </label>
+        )}
+        {m.recordError && <p className="warn">{m.recordError}</p>}
+        <button
+          className="primary full"
+          disabled={
+            busy ||
+            (m.modelPlan?.audio && !audioConsent) ||
+            (!host && m.status !== 'live') ||
+            ((m.record || m.useAI) && !consent)
+          }
+          onClick={() => join(m, consent)}
+        >
+          <Video />
+          {busy ? '连接中…' : m.status === 'live' ? '进入会议' : host ? '开始会议' : '等待主持人开始'}
+        </button>
+        {manage &&
+          (m.status === 'scheduled' ? (
+            <>
+              <button className="full" onClick={() => setPanel({ import: true })}>
+                <FileUp />
+                导入已有记录
+              </button>
+              <button className="text full" onClick={() => confirm('确认取消本次会议？') && action('cancel')}>
+                取消会议
+              </button>
+            </>
+          ) : (
+            <button
+              className="danger full"
+              onClick={() => confirm('结束所有人的会议并生成草稿？') && action('end')}
+            >
+              结束会议
+            </button>
+          ))}
+      </section>
+    </div>
+  )
+}
+function saveText(file, body, type = 'text/plain') {
+  const a = document.createElement('a')
+  const url = URL.createObjectURL(
+    new Blob(type === 'application/json' ? [body] : ['\ufeff', body], { type: type + ';charset=utf-8' }),
+  )
+  a.href = url
+  a.download = file.replace(/[<>:"/\\|?*]/g, '_')
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+function Evidence({ m, focus, setFocus }) {
+  const { toast } = useApp()
+  const [q, setQ] = useState(''),
+    [current, setCurrent] = useState(m.media[0]?.id),
+    [page, setPage] = useState(0),
+    [playing, setPlaying] = useState('')
+  const audio = useRef(null),
+    scroll = useRef(null)
+  const matches = useMemo(() => {
+    const selected = new Set(focus)
+    const find = q.trim().toLowerCase()
+    return m.rows.filter((row) =>
+      selected.size
+        ? selected.has(row.id)
+        : !find || (row.speaker + ' ' + row.text).toLowerCase().includes(find),
+    )
+  }, [m.rows, focus, q])
+  const total = Math.ceil(matches.length / 60)
+  const index = Math.min(page, Math.max(total - 1, 0))
+  useEffect(() => {
+    setPage(0)
+    if (focus.length) setQ('')
+  }, [focus, q])
+  useEffect(() => {
+    if (scroll.current) scroll.current.scrollTop = 0
+  }, [focus, index, q])
+  const play = async (r) => {
+    const player = audio.current,
+      track = m.media.find((t) => t.id === r.track)
+    if (!track || !player || !r.track) return
+    setCurrent(track.id)
+    setPlaying(r.id)
+    const src = '/api/meetings/' + m.id + '/audio/' + track.id
+    try {
+      if (player.getAttribute('src') !== src) player.src = src
+      player.currentTime = Math.max(0, (r.at ?? track.offset) - track.offset - 0.15)
+      await player.play()
+    } catch (e) {
+      if (e.name !== 'AbortError') {
+        setPlaying('')
+        toast('无法播放录音，请检查网络和回放权限')
+      }
+    }
+  }
+  return (
+    <section className="card evidence" id="evidence">
+      <div className="row">
+        <h2>
+          转写原文 <small>{m.rows.length} 段</small>
+        </h2>
+        {!m.purged && !!m.rows.length && (
+          <button
+            className="text"
+            onClick={() =>
+              saveText(
+                m.title + '-原文.txt',
+                m.rows
+                  .map((r) => '[' + stamp(r.at) + '] ' + (r.speaker || '会议记录') + '：' + r.text)
+                  .join('\r\n'),
+              )
+            }
+          >
+            <Download />
+            导出原文
+          </button>
+        )}
+      </div>
+      {current && !m.purged && (
+        <>
+          <select
+            aria-label="回放音轨"
+            value={current}
+            onChange={(e) => {
+              setCurrent(e.target.value)
+              setPlaying('')
+            }}
+          >
+            {m.media.map((t, i) => (
+              <option key={t.id} value={t.id}>
+                {i + 1} · {t.speaker}
+              </option>
+            ))}
+          </select>
+          <audio
+            ref={audio}
+            controls
+            src={'/api/meetings/' + m.id + '/audio/' + current}
+            preload="metadata"
+            onEnded={() => setPlaying('')}
+          />
+        </>
+      )}
+      {m.purged ? (
+        <p>原始资料已按保留期限清理。</p>
+      ) : (
+        <>
+          <input
+            type="search"
+            aria-label="搜索发言人或关键词"
+            placeholder="搜索发言人或关键词"
+            value={q}
+            onChange={(e) => {
+              if (focus.length) setFocus([])
+              setQ(e.target.value)
+            }}
+          />
+          {(focus.length > 0 || q) && (
+            <div className="row resultMeta">
+              <small>
+                {focus.length ? '引用' : '匹配'} {matches.length} 段
+              </small>
+              <button
+                className="text"
+                onClick={() => {
+                  setFocus([])
+                  setQ('')
+                }}
+              >
+                显示所有原文
+              </button>
+            </div>
+          )}
+          <div className="scroll" ref={scroll}>
+            {matches.slice(index * 60, index * 60 + 60).map((r) => {
+              const Tag = r.track ? 'button' : 'div'
+              return (
+                <Tag
+                  key={r.id}
+                  className={
+                    'quote ' + (focus.includes(r.id) ? 'active ' : '') + (playing === r.id ? 'playing' : '')
+                  }
+                  onClick={r.track ? () => play(r) : undefined}
+                >
+                  <div className="row">
+                    <b>{r.speaker || '会议记录'}</b>
+                    <small>
+                      {r.track && <Headphones size={13} />} {stamp(r.at)}
+                    </small>
+                  </div>
+                  <p>{r.text}</p>
+                </Tag>
+              )
+            })}
+            {!matches.length && <Empty>{q ? '没有匹配的发言，试试其他关键词' : '暂无原文'}</Empty>}
+          </div>
+          {total > 1 && (
+            <div className="row pager">
+              <button disabled={index === 0} onClick={() => setPage(index - 1)}>
+                上一页
+              </button>
+              <small>
+                {index + 1} / {total}
+              </small>
+              <button disabled={index + 1 >= total} onClick={() => setPage(index + 1)}>
+                下一页
+              </button>
+            </div>
+          )}
+          {m.expires && <small>原文与录音保留至 {day(m.expires)}</small>}
+        </>
+      )}
+    </section>
+  )
+}
+function Draft({ m, host, latest, lock, dirty }) {
+  const { user, users, uid, tasks, setPanel, run, busy, toast, config } = useApp()
+  const [items, setItems] = useState(m.items),
+    [summary, setSummary] = useState(m.summary),
+    [focus, setFocus] = useState([]),
+    [confirming, setConfirming] = useState(false)
+  useEffect(() => {
+    if (m.status !== 'published') return
+    const part = location.hash.split('/')[3]
+    if (!part) return
+    let code
+    try {
+      code = decodeURIComponent(part)
+    } catch {
+      return
+    }
+    const target = m.items.find((i) => i.id === code)
+    if (!target) return
+    setFocus(target.refs)
+    const el = document.getElementById('item-' + code)
+    el?.scrollIntoView({ block: 'center' })
+    el?.classList.add('linkedItem')
+  }, [m.id, m.status])
+  const edit = m.permissions?.review && m.status === 'review'
+  const open = tasks.filter(
+    (t) =>
+      t.host === m.host &&
+      (host || t.owner === uid) &&
+      t.project_id === m.project_id &&
+      !['done', 'cancelled'].includes(t.status),
+  )
+  const changes = items.filter((i) => i.kind === 'task' && i.state === 'include')
+  const restricted =
+    !host && changes.some((i) => i.target && (i.owner !== uid || !open.some((t) => t.id === i.target)))
+  const stale = dirty && (m.rev !== latest.rev || latest.status !== 'review')
+  useEffect(() => {
+    if (stale) document.querySelector('.conflictPanel')?.scrollIntoView({ block: 'nearest' })
+  }, [stale])
+  const incomplete = items.filter((i) => !i.title.trim() || i.title.length > 500 || i.reason?.length > 1000)
+  const noSource = items.filter(
+    (i) => i.state === 'include' && !i.refs.length && (!i.manual || i.kind === 'decision'),
+  )
+  const missing = changes.filter((i) => !i.due || !i.owner)
+  const bad =
+    noSource.length > 0 ||
+    missing.length > 0 ||
+    incomplete.length > 0 ||
+    (!summary.trim() && !items.some((i) => i.state === 'include'))
+  const mark = () => {
+    lock(m)
+    setConfirming(false)
+  }
+  const jump = () => {
+    const item = incomplete[0] || noSource[0] || missing[0]
+    if (!item) return
+    const row = document.getElementById('item-' + item?.id)
+    row?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    if (noSource.includes(item)) {
+      row?.querySelector('.referencePicker summary')?.focus({ preventScroll: true })
+      return
+    }
+    row
+      ?.querySelector(
+        !item.title.trim() || item.title.length > 500
+          ? 'input'
+          : item.reason?.length > 1000
+            ? 'input.reason'
+            : !item.owner
+              ? 'select[aria-label=负责人]'
+              : 'input[type=date]',
+      )
+      ?.focus({ preventScroll: true })
+  }
+  useLeaveGuard(dirty)
+  const editGuard = busy || stale
+  const patch = (id, obj) => {
+    mark()
+    setItems((old) =>
+      old.map((i) =>
+        i.id === id
+          ? {
+              ...i,
+              ...obj,
+              ...(obj.owner ? { collaborators: i.collaborators.filter((u) => u !== obj.owner) } : {}),
+            }
+          : i,
+      ),
+    )
+  }
+  const add = (kind, refs = [], title = '') => {
+    mark()
+    const id = crypto.randomUUID()
+    setItems([
+      ...items,
+      {
+        id,
+        kind,
+        title,
+        refs,
+        reason: '',
+        manual: !refs.length && kind !== 'decision',
+        state: refs.length ? 'hold' : 'include',
+        due: '',
+        owner: '',
+        target: '',
+        collaborators: [],
+      },
+    ])
+    requestAnimationFrame(() =>
+      document
+        .getElementById('item-' + id)
+        ?.querySelector('input')
+        ?.focus(),
+    )
+  }
+  function merge(from, to) {
+    mark()
+    const target = items.find((t) => t.id === to)
+    if (!target) return
+    setItems(
+      items
+        .filter((i) => i.id !== from.id)
+        .map((i) =>
+          i.id === to
+            ? { ...i, title: i.title + '；' + from.title, refs: [...new Set([...i.refs, ...from.refs])] }
+            : i,
+        ),
+    )
+  }
+  async function submit(publish) {
+    await run(async () => {
+      await api('meetings/' + m.id + '/' + (publish ? 'publish' : 'draft'), {
+        rev: m.rev,
+        taskRoute: m.taskRoute,
+        items,
+        summary,
+      })
+      lock(null)
+      setConfirming(false)
+      toast(publish ? '纪要已发布，任务已进入跟进列表' : '草稿已保存')
+    })
+  }
+  const attribution = (i) =>
+    i.kind === 'viewpoint'
+      ? '记录来源 · ' +
+        ([
+          ...new Set(
+            m.rows
+              .filter((r) => i.refs.includes(r.id))
+              .map((r) => r.speaker)
+              .filter(Boolean),
+          ),
+        ].join('、') || '未知')
+      : ''
+  function download() {
+    const doc = [
+      '# ' + m.title,
+      '',
+      day(m.start) + ' · ' + m.project_id,
+      '',
+      summary,
+      ...Object.entries(kinds).flatMap(([kind, title]) => [
+        '',
+        '## ' + title,
+        ...items
+          .filter((i) => i.kind === kind && i.state === 'include')
+          .map(
+            (i) =>
+              '- ' +
+              i.title +
+              (i.kind === 'decision'
+                ? i.confirmation
+                  ? ' · 已签认 · ' + user(i.confirmation.by).name + ' · ' + fmt(i.confirmation.at)
+                  : ' · 未签认，尚未生效'
+                : '') +
+              (i.kind === 'viewpoint' ? ' · ' + attribution(i) : '') +
+              (i.manual ? ' · 人工补录' : m.purged ? ' · 原文已清理' : '') +
+              (i.owner ? ' · ' + user(i.owner).name + ' · ' + i.due : '') +
+              (i.reason ? '（' + i.reason + '）' : '') +
+              ' ' +
+              i.refs.map((id) => stamp(m.rows.find((r) => r.id === id)?.at)).join(' / '),
+          ),
+      ]),
+    ]
+    saveText(m.title + '.md', doc.join('\n'), 'text/markdown')
+  }
+  return (
+    <div className="columns draftGrid">
+      <div className="stack">
+        {edit && !host && (
+          <div className="hint">你和会议创建者都可以审核、发布纪要。任一方发布后，纪要即锁定。</div>
+        )}
+        {m.status === 'published' && <IssuePanel project={m.project_id} meeting={m} />}
+        {host && m.attendance && <Attendance data={m.attendance} />}
+        {(host || edit) && !m.purged && !stale && (
+          <MeetingAgent
+            m={m}
+            onEvidence={(refs) => {
+              setFocus(refs)
+              document.getElementById('evidence')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+            }}
+            onPropose={edit && !busy ? (refs, title) => add('task', refs, title) : null}
+          />
+        )}
+        <section className="card">
+          {stale && (
+            <div className="conflictPanel" role="alert">
+              <b>服务器已有更新，已保留本页修改</b>
+              <p>
+                你编辑的是第 {m.rev} 版，服务器当前为第 {latest.rev} 版。请先导出本页内容，再加载最新版本。
+              </p>
+              <div className="inline">
+                <button
+                  onClick={() =>
+                    saveText(
+                      m.title + '-未保存草稿.json',
+                      JSON.stringify({ rev: m.rev, summary, items }, null, 2),
+                      'application/json',
+                    )
+                  }
+                >
+                  导出本页修改
+                </button>
+                <button
+                  onClick={() => {
+                    if (confirm('将放弃本页修改并显示服务器版本，继续？')) lock(null)
+                  }}
+                >
+                  加载最新版
+                </button>
+              </div>
+            </div>
+          )}
+          <div className="row">
+            <h2>{edit ? '审核纪要' : '会议纪要'}</h2>
+            {!edit ? (
+              <button onClick={download}>
+                <Download />
+                导出纪要
+              </button>
+            ) : (
+              <small>
+                {m.engine} · 第 {m.rev} 版
+              </small>
+            )}
+          </div>
+          <fieldset className="draftFields" disabled={editGuard && edit}>
+            {edit ? (
+              <>
+                <p>发布前核对原文、负责人和日期。暂缓或撤销的条目仅创建者可见，摘要请同步核对。</p>
+                <textarea
+                  rows={4}
+                  value={summary}
+                  maxLength={6000}
+                  aria-label="会议摘要"
+                  placeholder="补充会议摘要"
+                  onChange={(e) => {
+                    mark()
+                    setSummary(e.target.value)
+                  }}
+                />
+              </>
+            ) : (
+              <p className="pre">{summary}</p>
+            )}
+            {edit && (
+              <div className="row addReviewItem">
+                <small>决策另行签认，发布纪要不代表批准。</small>
+                <select
+                  aria-label="添加纪要条目"
+                  value=""
+                  onChange={(e) => {
+                    if (e.target.value) add(e.target.value)
+                  }}
+                >
+                  <option value="">＋ 添加条目</option>
+                  {Object.entries(kinds).map(([kind, title]) => (
+                    <option key={kind} value={kind}>
+                      {title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            {Object.entries(kinds).map(([kind, title]) => {
+              const group = items.filter((i) => i.kind === kind)
+              if (!group.length) return null
+              return (
+                <div className="group" key={kind}>
+                  <div className="row">
+                    <h3>
+                      {title} <small>{group.length}</small>
+                    </h3>
+                    {edit && (
+                      <button className="text" onClick={() => add(kind)}>
+                        <Plus />
+                        添加
+                      </button>
+                    )}
+                  </div>
+                  {group.map((i, index) => {
+                    const people = users.filter((u) => !u.disabled && u.id !== i.owner)
+                    const conflict = open.some(
+                      (t) => t.owner === i.owner && t.due === i.due && t.id !== i.target,
+                    )
+                    const other = group.filter((t) => t.id !== i.id)
+                    const task = tasks.find((t) => t.id === i.task_id)
+                    const bind = (k) => ({
+                      value: i[k] || '',
+                      onChange: (e) => patch(i.id, { [k]: e.target.value }),
+                    })
+                    return (
+                      <div id={'item-' + i.id} className={'item ' + i.state} key={i.id}>
+                        {edit ? (
+                          <>
+                            <div className="row editrow">
+                              <input
+                                maxLength={500}
+                                aria-label={title + '内容'}
+                                placeholder="填写内容"
+                                {...bind('title')}
+                              />
+                              <select aria-label="处理方式" {...bind('state')}>
+                                <option value="include">保留</option>
+                                <option value="hold">暂缓</option>
+                                <option value="omit">撤销</option>
+                              </select>
+                            </div>
+                            <input
+                              className="reason"
+                              maxLength={1000}
+                              placeholder={kind === 'decision' ? '补充决定理由' : '补充背景或调整原因'}
+                              {...bind('reason')}
+                            />
+                            {kind === 'task' && (
+                              <>
+                                <div className="fields">
+                                  <select aria-label="负责人" {...bind('owner')}>
+                                    <option value="">待指定负责人</option>
+                                    {users
+                                      .filter((u) => !u.disabled || u.id === i.owner)
+                                      .map((u) => (
+                                        <option key={u.id} value={u.id}>
+                                          {u.name} · {u.department} ({u.id})
+                                        </option>
+                                      ))}
+                                  </select>
+                                  <input aria-label="截止日期" type="date" {...bind('due')} />
+                                </div>
+                                {open.length > 0 && (
+                                  <select aria-label="新建或更新" {...bind('target')}>
+                                    <option value="">新建任务</option>
+                                    {open.map((t) => (
+                                      <option key={t.id} value={t.id}>
+                                        {i.candidates?.includes(t.id) ? '建议匹配 · ' : ''}更新 · {t.title} (
+                                        {t.due})
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
+                                {i.candidates?.length > 0 && !i.target && (
+                                  <p className="warn">发现相似事项，请核对是否更新原单。</p>
+                                )}
+                                {(!i.due || !i.owner) && i.state === 'include' && (
+                                  <p className="warn">负责人或日期待确认，可暂缓此项。</p>
+                                )}
+                                {conflict && <p className="warn">该负责人同日另有未完成任务。</p>}
+                                <details>
+                                  <summary>协作人 · {i.collaborators.length} 位</summary>
+                                  <PeopleSelect
+                                    value={i.collaborators}
+                                    onChange={(collaborators) => patch(i.id, { collaborators })}
+                                    exclude={[i.owner]}
+                                  />
+                                </details>
+                              </>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <b>
+                              {index + 1}. {i.title}
+                            </b>
+                            {i.reason && <p>{i.reason}</p>}
+                            {i.owner && (
+                              <p>
+                                {user(i.owner).name} · {i.due}{' '}
+                                {task && (
+                                  <button className="text" onClick={() => setPanel({ task: task.id })}>
+                                    {stateNames[task.status]} <ArrowUpRight />
+                                  </button>
+                                )}
+                              </p>
+                            )}
+                          </>
+                        )}
+                        {kind === 'decision' && <Decision item={i} m={m} />}
+                        {kind === 'viewpoint' && <small>{attribution(i)}</small>}
+                        {edit && noSource.includes(i) && <p className="warn">请关联原文，或先暂缓此条。</p>}
+                        {edit && <References item={i} rows={m.rows} patch={patch} />}
+                        <div className="row sources">
+                          {i.refs.length ? (
+                            <button
+                              className="text"
+                              onClick={() => {
+                                setFocus(i.refs)
+                                document
+                                  .getElementById('evidence')
+                                  ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+                              }}
+                            >
+                              <BookOpen />
+                              {i.refs.length} 段原文 · {stamp(m.rows.find((r) => r.id === i.refs[0])?.at)}
+                            </button>
+                          ) : (
+                            <small>
+                              {i.manual
+                                ? '人工补录 · ' + user(i.enteredBy || uid).name
+                                : m.purged
+                                  ? (i.expiredEvidenceCount ? i.expiredEvidenceCount + ' 段' : '') +
+                                    '原文已清理'
+                                  : '无原文引用'}
+                            </small>
+                          )}
+                          {edit && (
+                            <div className="inline">
+                              {other.length > 0 && (
+                                <select
+                                  aria-label="合并条目"
+                                  value=""
+                                  onChange={(e) => merge(i, e.target.value)}
+                                >
+                                  <option value="">合并到…</option>
+                                  {other.map((t) => (
+                                    <option key={t.id} value={t.id}>
+                                      {t.title.slice(0, 16)}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                              <button
+                                className="text"
+                                onClick={() => {
+                                  mark()
+                                  setItems(items.filter((t) => t.id !== i.id))
+                                }}
+                              >
+                                移除
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        {!edit && i.resolution && <p>已关闭 · {i.resolution.reason}</p>}
+                        {!edit && host && (i.kind === 'question' || i.state === 'hold') && (
+                          <button
+                            className="text"
+                            onClick={() => {
+                              const reason = prompt(
+                                i.resolution
+                                  ? '为什么要重新跟踪？'
+                                  : '请填写处理结论。该项将从下次复盘中移除。',
+                              )
+                              if (reason)
+                                run(() =>
+                                  api('meetings/' + m.id + '/resolve', {
+                                    item_id: i.id,
+                                    reason,
+                                    rev: m.rev,
+                                    reopen: !!i.resolution,
+                                  }),
+                                )
+                            }}
+                          >
+                            {i.resolution ? '重新跟踪' : '记录后续结论'}
+                          </button>
+                        )}
+                        {!edit && host && i.state !== 'include' && (
+                          <small>{i.state === 'hold' ? '已暂缓' : '已撤销'} · 仅你可见</small>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )
+            })}
+          </fieldset>
+          {edit && !stale && (
+            <>
+              <footer className="actions">
+                {restricted && (
+                  <div className="hint" role="alert">
+                    包含他人负责的原任务或改派操作。请保存草稿，交由创建者发布。
+                  </div>
+                )}
+                {confirming && (
+                  <div className="hint" role="alert">
+                    确认向 {m.participants.length} 位内部参会人发布纪要与原文，并下发 {changes.length}{' '}
+                    条任务（其中更新 {changes.filter((t) => t.target).length} 条）？
+                    {config.hook && '已启用外部事件通知。'}
+                    {changes.some((i) => !i.target) &&
+                      (m.taskRoute ? '新任务将发送至「' + m.taskRoute.label + '」。' : '新任务保存在本地。')}
+                    {changes.some((i) => i.target) && '更新的任务沿用原去向。'}发布后本版锁定。
+                  </div>
+                )}
+                <div className="reviewState" role="status">
+                  <b>{dirty ? '有未保存修改' : '已保存'}</b>
+                  {incomplete.length || noSource.length || missing.length ? (
+                    <button className="text" onClick={jump}>
+                      {incomplete.length
+                        ? '检查 ' + incomplete.length + ' 条内容'
+                        : noSource.length
+                          ? noSource.length + ' 条待关联原文'
+                          : missing.length + ' 项待补负责人或日期'}
+                    </button>
+                  ) : (
+                    <small>{bad ? '请补充摘要或条目' : changes.length + ' 项任务待发布'}</small>
+                  )}
+                </div>
+                <button onClick={() => submit(false)} disabled={busy || !!incomplete.length}>
+                  <Save />
+                  保存草稿
+                </button>
+                <button
+                  className="primary"
+                  disabled={busy || bad || restricted}
+                  onClick={() => (confirming ? submit(true) : setConfirming(true))}
+                >
+                  <Send />
+                  {confirming ? '确认发布并下发' : '审核发布'}
+                </button>
+              </footer>
+              {host && !m.purged && (
+                <button
+                  className="text"
+                  onClick={() =>
+                    confirm('重新生成会替换当前草稿，未保存的修改将丢失。继续？') &&
+                    run(() =>
+                      api('meetings/' + m.id + '/retry', {
+                        rev: m.rev,
+                        useAI:
+                          (config.localAI || (m.useAI && !m.aiLocal)) &&
+                          confirm(
+                            !(m.useAI && !m.aiLocal)
+                              ? '使用本机 Qwen2.5 重新整理？取消将仅使用本地规则。'
+                              : '是否授权将经代号处理的会议原文提交给云端模型？取消将使用本地规则。',
+                          ),
+                      }).then(() => lock(null)),
+                    )
+                  }
+                >
+                  <RefreshCw />
+                  重新生成
+                </button>
+              )}
+            </>
+          )}
+        </section>
+        {host && (
+          <section className="card">
+            {m.jobs?.map((j) => (
+              <p key={j.id}>
+                {j.type === 'webhook' ? '事件通知' : '工单同步'} · {j.error || '处理中'}{' '}
+                {j.state === 'failed' && (
+                  <button onClick={() => run(() => api('meetings/' + m.id + '/retry-job', { id: j.id }))}>
+                    重试
+                  </button>
+                )}
+              </p>
+            ))}
+            <details>
+              <summary>版本与操作记录</summary>
+              {m.versions?.map((v) => (
+                <details key={v.id}>
+                  <summary>
+                    第 {v.rev} 版 · {fmt(v.time)}
+                  </summary>
+                  <p>{v.summary}</p>
+                  {v.items.map((i) => (
+                    <p key={i.id}>
+                      {i.title} {i.owner && user(i.owner).name} {i.due}
+                    </p>
+                  ))}
+                </details>
+              ))}
+              {m.audit?.map((a) => (
+                <p key={a.id}>
+                  {fmt(a.time)} · {user(a.by).name} · {a.action} {a.details}
+                </p>
+              ))}
+            </details>
+          </section>
+        )}
+      </div>
+      <Evidence m={m} focus={focus} setFocus={setFocus} />
+    </div>
+  )
+}
+export function Meeting({ m }) {
+  const { uid, run, user, config } = useApp()
+  const [snapshot, lock] = useState(null)
+  useEffect(() => {
+    if (m && m.host !== uid && !m.permissions?.review) lock(null)
+  }, [m?.permissions?.review, uid, m?.host])
+  if (!m) return <Empty>正在加载会议…</Empty>
+  const host = m.host === uid
+  const local = host || m.permissions?.review ? snapshot : null
+  return (
+    <>
+      <div className="inline">
+        <button className="icon" title="会议列表" onClick={() => go('meetings')}>
+          <ArrowLeft />
+        </button>
+        <h1>{m.title}</h1>
+        <Badge value={m.status} />
+      </div>
+      <p className="subtitle">
+        {m.project_id}　/　{day(m.start)} {time(m.start)}　/　{m.duration} 分钟 {m.example && '　·　示例会议'}
+        {m.chair && m.chair !== m.host && (
+          <>
+            　/　创建者 {user(m.host).name}　/　主持人 {user(m.chair).name}
+          </>
+        )}
+      </p>
+      {['scheduled', 'live'].includes(m.status) ? (
+        <Lobby key={m.id} m={m} host={host} />
+      ) : m.status === 'published' || m.permissions?.review || (host && local) ? (
+        <Draft
+          key={m.id + ':' + (local || m).rev}
+          m={local || m}
+          latest={m}
+          lock={lock}
+          dirty={!!local}
+          host={host}
+        />
+      ) : (
+        <section className="card center">
+          {m.status === 'processing' ? (
+            <>
+              <LoaderCircle className="spin" />
+              <h2>正在整理会议</h2>
+              <p>可以离开此页面，处理完成后会通知创建者和最终主持人。</p>
+            </>
+          ) : m.status === 'failed' && host ? (
+            <>
+              <p className="warn">{m.error}</p>
+              {(m.useAI || m.modelPlan?.audio) && (
+                <button
+                  onClick={() =>
+                    run(() =>
+                      api('meetings/' + m.id + '/retry', {
+                        rev: m.rev,
+                        useAI: m.useAI,
+                        audioConsent: m.modelPlan?.audio?.ref,
+                      }),
+                    )
+                  }
+                >
+                  {m.needsCloudAudio ? '按原模型重试并允许发送剩余音频' : '按原模型重试'}
+                </button>
+              )}
+              <button
+                disabled={!!m.needsCloudAudio && !config.asr}
+                onClick={() =>
+                  run(() =>
+                    api('meetings/' + m.id + '/retry', { rev: m.rev, useAI: false, localAudio: true }),
+                  )
+                }
+              >
+                {m.needsCloudAudio
+                  ? config.asr
+                    ? '仅在本地补转写并用规则整理'
+                    : '本地转写模型未安装'
+                  : '使用本地规则重试'}
+              </button>
+            </>
+          ) : (
+            <p>{m.status === 'cancelled' ? '会议已取消' : '请等待创建者或最终主持人发布纪要'}</p>
+          )}
+        </section>
+      )}
+    </>
+  )
+}
