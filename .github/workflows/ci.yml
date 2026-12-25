@@ -10,6 +10,19 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-bookworm
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ameet
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ameet"
+          --health-interval 5s
+          --health-timeout 4s
+          --health-retries 12
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -24,5 +37,13 @@ jobs:
         run: npm run typecheck
       - name: Run tests
         run: npm test
+      - name: Run PostgreSQL integration tests
+        env:
+          AMEET_PG_TEST: "1"
+          AMEET_PG_PASSWORD: postgres
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGDATABASE: ameet
+        run: npm run test:postgres
       - name: Build web assets
         run: npm run build

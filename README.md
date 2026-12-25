@@ -35,6 +35,7 @@ For a PostgreSQL and LiveKit deployment, use the templates in `compose.server.ya
 ```powershell
 npm.cmd run typecheck
 npm.cmd test
+npm.cmd run test:postgres
 npm.cmd run build
 npm.cmd run diarization -- --status
 ```

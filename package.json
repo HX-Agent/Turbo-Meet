@@ -12,6 +12,7 @@
     "start": "node --experimental-strip-types --disable-warning=ExperimentalWarning server/main.js",
     "dev": "vite",
     "test": "node --experimental-strip-types --test --test-concurrency=1 test/*.test.js",
+    "test:postgres": "node --test test/postgres.test.mjs",
     "mcp": "node server/mcp.js",
     "setup": "node scripts/setup.js",
     "check": "node scripts/check.js",
