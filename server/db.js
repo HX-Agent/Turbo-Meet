@@ -102,8 +102,19 @@ export async function atomic(fn) {
 export async function audit(mid, by, action, details = '') {
   await put('audit', { id: id(), mid, by, action, details, time: now() })
 }
-export async function notice(uid, mid, title, task = null) {
-  await put('notice', { id: id(), uid, mid, title, task, time: now(), read: false })
+export async function notice(uid, mid, title, task = null, options = {}) {
+  const noticeId = options.id || id()
+  await put('notice', {
+    id: noticeId,
+    uid,
+    mid,
+    title,
+    task,
+    deliveryId: options.deliveryId || null,
+    time: now(),
+    read: false,
+  })
+  return noticeId
 }
 export async function enqueue(mid, type, payload = {}, key = id()) {
   await db
@@ -149,8 +160,14 @@ export async function markRead(uid, id) {
     if (result.rowCount) signal(uid)
     return
   }
-  for (const n of all('notice').filter((n) => n.uid === uid && !n.read && (!id || id === n.id)))
+  for (const n of all('notice').filter((n) => n.uid === uid && !n.read && (!id || id === n.id))) {
     await put('notice', { ...n, read: true })
+    if (n.deliveryId) {
+      const delivery = await get('task_delivery', n.deliveryId)
+      if (delivery && delivery.status !== 'acknowledged')
+        await put('task_delivery', { ...delivery, status: 'acknowledged', acknowledgedAt: now() })
+    }
+  }
 }
 export async function meetingsInState(status) {
   if (!pg) return all('meeting').filter((m) => m.status === status)

@@ -380,7 +380,7 @@ export function Library({ project = '', search = '' }) {
   )
 }
 export function Tasks({ initial }) {
-  const { tasks, users, uid } = useApp()
+  const { tasks, users, uid, taskChanges = [], user, run, busy } = useApp()
   const [filter, setFilter] = useState(['pendingMine', 'lateMine'].includes(initial) ? initial : 'all'),
     [project, setProject] = useState(''),
     [person, setPerson] = useState(''),
@@ -414,7 +414,51 @@ export function Tasks({ initial }) {
         a.due.localeCompare(b.due),
     )
   return (
-    <section className="card">
+    <>
+      {taskChanges.length > 0 && (
+        <section className="card taskChangePanel">
+          <div className="row">
+            <h2>
+              任务变更待确认 <small>{taskChanges.filter((p) => p.canApprove).length} 项待我处理</small>
+            </h2>
+          </div>
+          {taskChanges.map((p) => (
+            <div className="line taskChangeRow" key={p.id}>
+              <div className="grow">
+                <b>{p.action === 'cancel' ? '建议取消' : '建议更正'} · {p.after.title}</b>
+                <small>
+                  {p.before.owner && user(p.before.owner).name} · {p.before.due || '未设截止日'}
+                  {' → '}
+                  {p.after.owner && user(p.after.owner).name} · {p.after.due || '未设截止日'}
+                </small>
+                <small>{p.reason || '未填写原因'}</small>
+              </div>
+              {p.canApprove ? (
+                <div className="inline">
+                  <button
+                    disabled={busy}
+                    onClick={() => run(() => api('task-changes/' + p.id + '/approve', {}))}
+                  >
+                    批准并生效
+                  </button>
+                  <button
+                    disabled={busy}
+                    onClick={() => {
+                      const reason = prompt('请填写驳回原因')
+                      if (reason) run(() => api('task-changes/' + p.id + '/reject', { reason }))
+                    }}
+                  >
+                    驳回
+                  </button>
+                </div>
+              ) : (
+                <span className="muted">等待原分派人确认</span>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
+      <section className="card">
       <div className="row">
         <h2>
           任务跟进 <small>{shown.length} 项</small>
@@ -463,6 +507,7 @@ export function Tasks({ initial }) {
         </button>
       )}
       {shown.length ? shown.map((t) => <TaskRow key={t.id} t={t} />) : <Empty>没有匹配的任务</Empty>}
-    </section>
+      </section>
+    </>
   )
 }

@@ -148,14 +148,17 @@ export async function detail(m, uid, agent = false) {
       ...dto,
       guestExpiry: guest?.expires,
       context,
+      taskOptions: await prior(m),
       audit: await meetingHistory('audit', m.id),
     }
   if (!agent && manages(m, uid))
     return { ...dto, guestExpiry: guest?.expires, media: [], items: [], summary: '' }
   if (!agent && canReview(m, uid)) {
-    const editable = new Set((await prior(m)).filter((t) => t.owner === uid).map((t) => t.id))
+    const taskOptions = await prior(m)
+    const editable = new Set(taskOptions.map((t) => t.id))
     return {
       ...dto,
+      taskOptions,
       items: m.items.map((i) => ({ ...i, candidates: i.candidates?.filter((id) => editable.has(id)) })),
     }
   }
@@ -229,6 +232,171 @@ export async function signDecision(m, actor, input) {
   await emit(m.id, 'decision.confirmed', { item_id, by: actor, at: item.confirmation.at })
 }
 
+function taskSnapshot(t) {
+  return {
+    title: t.title,
+    owner: t.owner,
+    due: t.due,
+    collaborators: [...(t.collaborators || [])],
+    status: t.status,
+  }
+}
+
+function itemSnapshot(i, status = 'pending') {
+  return {
+    title: i.title,
+    owner: i.owner,
+    due: i.due,
+    collaborators: [...(i.collaborators || [])],
+    status,
+  }
+}
+
+function sameTaskSnapshot(a, b) {
+  return (
+    a.title === b.title &&
+    a.owner === b.owner &&
+    a.due === b.due &&
+    a.status === b.status &&
+    JSON.stringify(a.collaborators || []) === JSON.stringify(b.collaborators || [])
+  )
+}
+
+async function taskDelivery(t, revision, title, proposalId = null, extraRecipients = []) {
+  const recipients = new Set([t.host, t.owner, ...(t.collaborators || []), ...extraRecipients].filter(Boolean))
+  for (const uid of recipients) {
+    const deliveryId = 'task-delivery:' + t.id + ':' + revision + ':' + uid
+    if (await get('task_delivery', deliveryId)) continue
+    const noticeId = 'notice:' + deliveryId
+    await notice(uid, t.mid, title, t.id, { id: noticeId, deliveryId })
+    await put('task_delivery', {
+      id: deliveryId,
+      taskId: t.id,
+      proposalId,
+      meetingId: t.mid,
+      recipient: uid,
+      revision,
+      channel: 'in_app',
+      title,
+      status: 'sent',
+      attempts: 1,
+      createdAt: now(),
+      sentAt: now(),
+    })
+  }
+}
+
+async function markProposalSource(proposal, status, effective = null) {
+  const meeting = await get('meeting', proposal.meetingId)
+  if (!meeting) return
+  if (proposal.itemId) {
+    const item = meeting.items.find((row) => row.id === proposal.itemId)
+    if (item?.taskChange) {
+      item.taskChange.status = status
+      if (effective) item.taskChange.effective = effective
+    }
+  } else if (meeting.taskChangeSuggestions) {
+    const suggestion = meeting.taskChangeSuggestions.find((row) => row.id === proposal.id)
+    if (suggestion) suggestion.status = status
+  }
+  await update(meeting)
+}
+
+export async function taskProposals(uid, status = '') {
+  const wanted = status ? new Set(status.split(',').filter(Boolean)) : null
+  return (await all('task_proposal'))
+    .filter((p) =>
+      (p.approver === uid || p.proposer === uid) && (!wanted || wanted.has(p.status)),
+    )
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map((p) => ({ ...p, canApprove: p.status === 'pending' && p.approver === uid }))
+}
+
+export async function decideTaskProposal(proposalId, uid, approve, reason = '') {
+  const proposal = await get('task_proposal', proposalId)
+  check(proposal && proposal.approver === uid, '无权处理该任务更正', 403)
+  check(proposal.status === 'pending', '任务更正已处理', 409)
+  if (!approve) {
+    proposal.status = 'rejected'
+    proposal.decidedBy = uid
+    proposal.decidedAt = now()
+    proposal.decisionReason = reason
+    await put('task_proposal', proposal)
+    await markProposalSource(proposal, 'rejected')
+    await notice(proposal.proposer, proposal.meetingId, '任务更正已驳回 · ' + proposal.after.title, proposal.taskId)
+    await audit(proposal.meetingId, uid, '驳回任务更正', proposal.taskId + ' · ' + (reason || '未填写原因'))
+    return proposal
+  }
+  const task = await get('task', proposal.taskId)
+  check(task, '原任务不存在', 404)
+  check(task.history.length === proposal.baseRevision, '原任务已有更新，请先核对最新版本', 409)
+  check(task.status !== 'done' || proposal.action !== 'cancel', '已完成任务不能取消', 409)
+  const meeting = await get('meeting', proposal.meetingId)
+  check(meeting, '来源会议不存在', 404)
+  const after = proposal.after
+  task.history.push({
+    action: proposal.action === 'cancel' ? '会议建议取消已批准' : '会议更正已批准',
+    at: now(),
+    by: uid,
+    note: proposal.reason || proposal.decisionReason || '',
+    oldDue: task.due,
+    due: after.due || task.due,
+    owner: after.owner || task.owner,
+    proposalId: proposal.id,
+    mid: proposal.meetingId,
+  })
+  task.title = after.title
+  task.owner = after.owner
+  task.due = after.due
+  task.collaborators = [...(after.collaborators || [])]
+  task.status = after.status
+  task.mid = proposal.meetingId
+  task.members = [meeting.host, ...(meeting.participants || [])]
+  if (externalTask(task)) task.sync = 'pending'
+  task.updated = now()
+  await put('task', task)
+  if (externalTask(task) && task.delivery)
+    await enqueue(proposal.meetingId, 'write', {
+      task: task.id,
+      revision: task.history.length,
+      connection: task.delivery.key,
+    })
+  proposal.status = 'applied'
+  proposal.decidedBy = uid
+  proposal.decidedAt = now()
+  proposal.appliedRevision = task.history.length
+  await put('task_proposal', proposal)
+  await markProposalSource(proposal, 'applied', after)
+  await taskDelivery(task, task.history.length, '任务更正已生效 · ' + task.title, proposal.id)
+  await audit(proposal.meetingId, uid, '批准并应用任务更正', task.id + ' · v' + task.history.length)
+  await emit(proposal.meetingId, 'task.changed', {
+    task_id: task.id,
+    revision: task.history.length,
+    proposal_id: proposal.id,
+    status: task.status,
+    due: task.due,
+  })
+  return proposal
+}
+
+export async function retryTaskDelivery(deliveryId, uid) {
+  const delivery = await get('task_delivery', deliveryId)
+  check(delivery && delivery.recipient === uid, '无权重试该通知', 403)
+  check(delivery.status === 'failed', '当前通知无需重试', 409)
+  const task = await get('task', delivery.taskId)
+  check(task, '任务不存在', 404)
+  await notice(uid, delivery.meetingId, '任务更新 · ' + task.title, task.id, {
+    id: 'notice:' + delivery.id + ':retry:' + (delivery.attempts + 1),
+    deliveryId: delivery.id,
+  })
+  delivery.status = 'sent'
+  delivery.attempts = (delivery.attempts || 0) + 1
+  delivery.sentAt = now()
+  delivery.lastError = ''
+  await put('task_delivery', delivery)
+  return delivery
+}
+
 export const draftSchema = z.object({
   rev: z.number().int(),
   summary: z.string().trim().max(6000),
@@ -249,11 +417,21 @@ export const draftSchema = z.object({
       }),
     )
     .max(250),
+  taskChanges: z
+    .array(
+      z.object({
+        taskId: name,
+        action: z.literal('cancel'),
+        reason: z.string().trim().max(600).default(''),
+      }),
+    )
+    .max(250)
+    .default([]),
 })
 export async function review(m, body, publish, actor = m.host) {
   requireRev(m, body.rev)
   check(m.status === 'review', '当前会议不可编辑', 409)
-  const { summary, items } = draftSchema.parse(body)
+  const { summary, items, taskChanges } = draftSchema.parse(body)
   check(new Set(items.map((i) => i.id)).size === items.length, '重复的条目编号')
   const old = await prior(m),
     targets = new Set(),
@@ -262,6 +440,7 @@ export async function review(m, body, publish, actor = m.host) {
   const roster = directory.map((p) => p.id)
   const disabled = new Set(directory.filter((u) => u.disabled).map((u) => u.id))
   const drafts = []
+  const proposals = []
   const rowIds = new Set(m.rows.map((r) => r.id))
   for (const item of items) {
     check(
@@ -308,8 +487,6 @@ export async function review(m, body, publish, actor = m.host) {
     )
     const t = old.find((t) => t.id === item.target)
     check(!item.target || (t && !targets.has(t.id)), '原任务已完结、重复或没有更新权限')
-    check(!t || actor === m.host || t.owner === actor, '需要创建者核对并发布原任务更新', 403)
-    check(!t || actor === m.host || item.owner === actor, '原任务改派须由创建者发布', 403)
     check(
       t || !old.some((t) => t.title === item.title && t.owner === item.owner),
       '已有同名任务，请选择更新原单',
@@ -322,7 +499,66 @@ export async function review(m, body, publish, actor = m.host) {
     }
     titles.add(item.title + ':' + item.owner)
     item.task_id = t?.id || id()
-    drafts.push([item, t])
+    if (!t) {
+      drafts.push([item, null, null])
+      continue
+    }
+    const beforeSnapshot = taskSnapshot(t)
+    const afterSnapshot = itemSnapshot(item, t.status)
+    if (sameTaskSnapshot(beforeSnapshot, afterSnapshot)) continue
+    const proposalId = id()
+    item.taskChange = {
+      id: proposalId,
+      action: 'update',
+      status: 'pending',
+      effective: beforeSnapshot,
+    }
+    proposals.push({
+      id: proposalId,
+      taskId: t.id,
+      meetingId: m.id,
+      projectId: m.project_id,
+      meetingRev: m.rev + 1,
+      baseRevision: t.history.length,
+      action: 'update',
+      before: beforeSnapshot,
+      after: afterSnapshot,
+      proposer: actor,
+      approver: t.host,
+      itemId: item.id,
+      reason: item.reason || '',
+      status: 'pending',
+      createdAt: now(),
+    })
+    drafts.push([item, t, proposalId])
+  }
+  const cancelIds = new Set()
+  for (const change of taskChanges) {
+    check(!cancelIds.has(change.taskId), '同一任务不能重复提交取消建议')
+    const t = old.find((row) => row.id === change.taskId)
+    check(t && !['done', 'cancelled'].includes(t.status), '只能建议取消未完成任务')
+    check(!targets.has(t.id), '已在本次纪要中更新的任务不能同时建议取消')
+    check(change.reason, '建议取消需要填写原因')
+    cancelIds.add(t.id)
+    if (!publish) continue
+    const proposalId = id()
+    proposals.push({
+      id: proposalId,
+      taskId: t.id,
+      meetingId: m.id,
+      projectId: m.project_id,
+      meetingRev: m.rev + 1,
+      baseRevision: t.history.length,
+      action: 'cancel',
+      before: taskSnapshot(t),
+      after: { ...taskSnapshot(t), status: 'cancelled' },
+      proposer: actor,
+      approver: t.host,
+      itemId: null,
+      reason: change.reason,
+      status: 'pending',
+      createdAt: now(),
+    })
   }
   const route = destination(cfg, m.project_id)
   if (drafts.some(([, old]) => !old))
@@ -337,11 +573,21 @@ export async function review(m, body, publish, actor = m.host) {
     time: now(),
     by: actor,
   })
-  Object.assign(m, { summary, items })
+  Object.assign(m, {
+    summary,
+    items,
+    taskChangeSuggestions: publish
+      ? proposals.map((p) => ({ id: p.id, taskId: p.taskId, action: p.action, status: p.status }))
+      : taskChanges,
+  })
   if (publish) {
     m.status = 'published'
     m.published = now()
-    for (const [i, old] of drafts) {
+    for (const [i, old, proposalId] of drafts) {
+      if (old && proposalId) {
+        await put('task_proposal', proposals.find((p) => p.id === proposalId))
+        continue
+      }
       const t = {
         ...old,
         id: i.task_id,
@@ -379,10 +625,9 @@ export async function review(m, body, publish, actor = m.host) {
         await enqueue(m.id, 'write', { task: t.id, revision: t.history.length, connection: t.delivery.key })
       }
       await put('task', t)
-      for (const uid of new Set([i.owner, ...i.collaborators]))
-        await notice(uid, m.id, (old ? '任务更新 · ' : '新任务 · ') + t.title, t.id)
-      if (old && old.owner !== i.owner) await notice(old.owner, old.mid, '你负责的任务已移交 · ' + old.title)
+      await taskDelivery(t, t.history.length, (old ? '任务更新 · ' : '新任务 · ') + t.title)
     }
+    for (const p of proposals.filter((p) => p.action === 'cancel')) await put('task_proposal', p)
     for (const uid of m.participants) await notice(uid, m.id, '纪要已发布 · ' + m.title)
     if (actor !== m.host) await notice(m.host, m.id, '主持人已发布纪要 · ' + m.title)
     await emit(m.id, 'meeting.published', {
@@ -406,7 +651,9 @@ export async function review(m, body, publish, actor = m.host) {
     m.id,
     actor,
     publish ? '确认发布' : '保存草稿',
-    publish ? '下发 ' + drafts.length + ' 项任务' : '版本 ' + m.rev,
+    publish
+      ? '下发 ' + drafts.filter(([, old, proposalId]) => !old && !proposalId).length + ' 项任务，待确认更正 ' + proposals.length + ' 项'
+      : '版本 ' + m.rev,
   )
   return await update(m)
 }
@@ -433,10 +680,10 @@ export async function taskChange(t, uid, input, external = false) {
   check(!['wrong', 'delay', 'blocked', 'cancelled'].includes(status) || note, '请补充原因')
   check(!due || isDate(due), '请选择有效日期')
   check(status !== 'delay' || (due && due > t.due), '延期须选择更晚的日期')
+  const previousOwner = t.owner
   if (!external && input.owner && input.owner !== t.owner) {
     const recipient = typeof input.owner === 'string' && (await get('user', input.owner))
     check(t.host === uid && recipient && !recipient.disabled && note, '改派请由主持人选择人员并填写原因')
-    await notice(t.owner, t.mid, '任务已改派 · ' + t.title)
     t.owner = input.owner
     t.collaborators = (t.collaborators || []).filter((person) => person !== t.owner)
   }
@@ -453,8 +700,7 @@ export async function taskChange(t, uid, input, external = false) {
   if (due) t.due = due
   t.status = status
   await put('task', t)
-  for (const u of new Set([t.host, t.owner]))
-    if (u !== uid) await notice(u, t.mid, '任务进展 · ' + t.title, t.id)
+  await taskDelivery(t, t.history.length, '任务进展 · ' + t.title, null, previousOwner === t.owner ? [] : [previousOwner])
   await emit(t.mid, 'task.changed', { task_id: t.id, status, due: t.due })
   return t
 }

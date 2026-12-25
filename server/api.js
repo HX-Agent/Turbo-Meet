@@ -53,6 +53,9 @@ import {
   listFor,
   review,
   taskChange,
+  taskProposals,
+  decideTaskProposal,
+  retryTaskDelivery,
   setProcessing,
   resolveItem,
 } from './domain.js'
@@ -169,7 +172,7 @@ app.get('/readyz', async (req, res) => {
     status.asr = options.localASR || !!options.asr
     status.migrated =
       !cfg.serverMode ||
-      !!(await db.prepare("SELECT 1 FROM schema_migrations WHERE name='005_model_calls.sql'").get())
+      !!(await db.prepare("SELECT 1 FROM schema_migrations WHERE name='006_task_delivery.sql'").get())
   } catch {}
   try {
     await live.service().listRooms()
@@ -474,17 +477,19 @@ async function taskViews(uid, tasks) {
 api.get('/workspace', async (req, res) => {
   const uid = req.uid
   const models = await modelOptions()
-  const [users, meetings, tasks, notices] = await Promise.all([
+  const [users, meetings, tasks, notices, taskChanges] = await Promise.all([
     people(),
     listFor(uid),
     taskViews(uid),
     notifications(uid),
+    taskProposals(uid, 'pending'),
   ])
   res.json({
     uid,
     users,
     meetings,
     tasks,
+    taskChanges,
     notices,
     config: {
       demo: cfg.demo,
@@ -534,6 +539,25 @@ api.post('/issues', async (req, res) => {
   res.json(await changeIssue(req.body?.project, req.uid, req.body))
 })
 api.get('/tasks', async (req, res) => res.json(await taskViews(req.uid)))
+api.get('/task-changes', async (req, res) => {
+  webOnly(req)
+  const status = z.string().max(100).optional().parse(req.query.status)
+  res.json(await taskProposals(req.uid, status || ''))
+})
+api.post('/task-changes/:id/approve', async (req, res) => {
+  webOnly(req)
+  const reason = z.string().trim().max(600).default('').parse(req.body?.reason || '')
+  res.json(await atomic(() => decideTaskProposal(req.params.id, req.uid, true, reason)))
+})
+api.post('/task-changes/:id/reject', async (req, res) => {
+  webOnly(req)
+  const reason = z.string().trim().max(600).default('').parse(req.body?.reason || '')
+  res.json(await atomic(() => decideTaskProposal(req.params.id, req.uid, false, reason)))
+})
+api.post('/task-deliveries/:id/retry', async (req, res) => {
+  webOnly(req)
+  res.json(await atomic(() => retryTaskDelivery(req.params.id, req.uid)))
+})
 api.post('/tasks/:id', async (req, res) => {
   webOnly(req)
   res.json(

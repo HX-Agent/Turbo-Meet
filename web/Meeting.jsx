@@ -358,6 +358,7 @@ function Draft({ m, host, latest, lock, dirty }) {
   const { user, users, uid, tasks, setPanel, run, busy, toast, config } = useApp()
   const [items, setItems] = useState(m.items),
     [summary, setSummary] = useState(m.summary),
+    [taskChanges, setTaskChanges] = useState(m.taskChangeSuggestions || []),
     [focus, setFocus] = useState([]),
     [confirming, setConfirming] = useState(false)
   useEffect(() => {
@@ -378,7 +379,7 @@ function Draft({ m, host, latest, lock, dirty }) {
     el?.classList.add('linkedItem')
   }, [m.id, m.status])
   const edit = m.permissions?.review && m.status === 'review'
-  const open = tasks.filter(
+  const open = (m.taskOptions || tasks).filter(
     (t) =>
       t.host === m.host &&
       (host || t.owner === uid) &&
@@ -386,8 +387,8 @@ function Draft({ m, host, latest, lock, dirty }) {
       !['done', 'cancelled'].includes(t.status),
   )
   const changes = items.filter((i) => i.kind === 'task' && i.state === 'include')
-  const restricted =
-    !host && changes.some((i) => i.target && (i.owner !== uid || !open.some((t) => t.id === i.target)))
+  const targeted = new Set(changes.map((i) => i.target).filter(Boolean))
+  const cancelable = open.filter((t) => !targeted.has(t.id))
   const stale = dirty && (m.rev !== latest.rev || latest.status !== 'review')
   useEffect(() => {
     if (stale) document.querySelector('.conflictPanel')?.scrollIntoView({ block: 'nearest' })
@@ -490,6 +491,7 @@ function Draft({ m, host, latest, lock, dirty }) {
         taskRoute: m.taskRoute,
         items,
         summary,
+        taskChanges,
       })
       lock(null)
       setConfirming(false)
@@ -638,6 +640,32 @@ function Draft({ m, host, latest, lock, dirty }) {
                 </select>
               </div>
             )}
+            {edit && cancelable.length > 0 && (
+              <div className="taskChangeSuggestions">
+                <h4>已分派任务变更建议</h4>
+                <p className="hint">新版纪要没有继续列出这些任务时，默认继续执行。勾选后提交取消建议，由原分派人确认。</p>
+                {cancelable.map((t) => {
+                  const checked = taskChanges.some((x) => x.taskId === t.id && x.action === 'cancel')
+                  return (
+                    <label className="check" key={t.id}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          mark()
+                          setTaskChanges((old) =>
+                            e.target.checked
+                              ? [...old, { taskId: t.id, action: 'cancel', reason: '本次纪要建议取消' }]
+                              : old.filter((x) => x.taskId !== t.id),
+                          )
+                        }}
+                      />
+                      建议取消「{t.title}」 · {user(t.owner).name} · {t.due}
+                    </label>
+                  )
+                })}
+              </div>
+            )}
             {Object.entries(kinds).map(([kind, title]) => {
               const group = items.filter((i) => i.kind === kind)
               if (!group.length) return null
@@ -660,7 +688,7 @@ function Draft({ m, host, latest, lock, dirty }) {
                       (t) => t.owner === i.owner && t.due === i.due && t.id !== i.target,
                     )
                     const other = group.filter((t) => t.id !== i.id)
-                    const task = tasks.find((t) => t.id === i.task_id)
+                    const task = (m.taskOptions || tasks).find((t) => t.id === (i.target || i.task_id))
                     const bind = (k) => ({
                       value: i[k] || '',
                       onChange: (e) => patch(i.id, { [k]: e.target.value }),
@@ -721,6 +749,14 @@ function Draft({ m, host, latest, lock, dirty }) {
                                   <p className="warn">负责人或日期待确认，可暂缓此项。</p>
                                 )}
                                 {conflict && <p className="warn">该负责人同日另有未完成任务。</p>}
+                                {task &&
+                                  (task.title !== i.title ||
+                                    task.owner !== i.owner ||
+                                    task.due !== i.due ||
+                                    JSON.stringify(task.collaborators || []) !==
+                                      JSON.stringify(i.collaborators || [])) && (
+                                    <p className="hint">该任务发布后会生成更正建议，原分派人确认前保持原值。</p>
+                                  )}
                                 <details>
                                   <summary>协作人 · {i.collaborators.length} 位</summary>
                                   <PeopleSelect
@@ -738,9 +774,13 @@ function Draft({ m, host, latest, lock, dirty }) {
                               {index + 1}. {i.title}
                             </b>
                             {i.reason && <p>{i.reason}</p>}
-                            {i.owner && (
+                            {i.taskChange?.status === 'pending' && (
+                              <p className="hint">任务更正待原分派人确认，当前仍按原任务值执行。</p>
+                            )}
+                            {(i.owner || task?.owner) && (
                               <p>
-                                {user(i.owner).name} · {i.due}{' '}
+                                {user(i.taskChange?.status === 'pending' && task ? task.owner : i.owner).name} ·{' '}
+                                {i.taskChange?.status === 'pending' && task ? task.due : i.due}{' '}
                                 {task && (
                                   <button className="text" onClick={() => setPanel({ task: task.id })}>
                                     {stateNames[task.status]} <ArrowUpRight />
@@ -843,15 +883,10 @@ function Draft({ m, host, latest, lock, dirty }) {
           {edit && !stale && (
             <>
               <footer className="actions">
-                {restricted && (
-                  <div className="hint" role="alert">
-                    包含他人负责的原任务或改派操作。请保存草稿，交由创建者发布。
-                  </div>
-                )}
                 {confirming && (
                   <div className="hint" role="alert">
                     确认向 {m.participants.length} 位内部参会人发布纪要与原文，并下发 {changes.length}{' '}
-                    条任务（其中更新 {changes.filter((t) => t.target).length} 条）？
+                    条任务（其中更新 {changes.filter((t) => t.target).length} 条，另有 {taskChanges.length} 条变更建议）？
                     {config.hook && '已启用外部事件通知。'}
                     {changes.some((i) => !i.target) &&
                       (m.taskRoute ? '新任务将发送至「' + m.taskRoute.label + '」。' : '新任务保存在本地。')}
@@ -878,7 +913,7 @@ function Draft({ m, host, latest, lock, dirty }) {
                 </button>
                 <button
                   className="primary"
-                  disabled={busy || bad || restricted}
+                  disabled={busy || bad}
                   onClick={() => (confirming ? submit(true) : setConfirming(true))}
                 >
                   <Send />
