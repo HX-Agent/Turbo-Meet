@@ -15,7 +15,7 @@ Object.assign(process.env, {
   LLM_URL: '',
   LOCAL_AI: 'false',
 })
-import { contractSchemas, directoryBatch } from '../server/integration-contracts.js'
+import { contractSchemas, directoryBatch } from '../server/integration-contracts.ts'
 test('接入规范 · 已交付 JSON Schema 与运行时一致，示例目录可验证', () => {
   const read = (file) => JSON.parse(fs.readFileSync(new URL('../docs/' + file, import.meta.url), 'utf8'))
   assert.deepEqual(JSON.parse(JSON.stringify(contractSchemas())), read('AMeet-integration-schemas.json'))

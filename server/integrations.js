@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { get, put, all, atomic, db, hash, check, audit, now, signal, member, visibleTasks } from './db.js'
 import { cfg } from './config.js'
-import { ports, sourcePlan, directoryBatch, version } from './integration-contracts.js'
+import { ports, sourcePlan, directoryBatch, version } from './integration-contracts.ts'
 const planId = 'integrations:v1'
 const tenant = (source) => 'directory:v1:' + source
 const readPlan = async () =>
