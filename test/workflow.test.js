@@ -510,6 +510,51 @@ test('日期、改口、取消、同名和否定', () => {
   assert.equal(out.items[0].state, 'omit')
   assert.equal(parseText('WEBVTT\n\n1\n00:02:03.000 --> 00:02:04.000\n张工：通过')[0].at, 123)
 })
+test('F-402 · 待确认事项持久化、跨会议带入和人工转任务', async () => {
+  const project = 'followup-test'
+  const source = await make(project)
+  const draftRecord = await draft(source, '问题：供应商接口是否还需要继续研究？')
+  const question = draftRecord.items.find((item) => item.kind === 'question')
+  assert.ok(question)
+  await host('meetings/' + source + '/publish', draftRecord)
+  assert.equal(all('task').filter((task) => task.origin?.followup_id).length, 0)
+
+  const target = await make(project)
+  const pending = await host('followups?project=' + project + '&mid=' + target)
+  assert.equal(pending.length, 1)
+  assert.equal(pending[0].source.mid, source)
+  assert.equal(pending[0].source.item, question.id)
+  assert.equal(pending[0].status, 'pending')
+  assert.equal(pending[0].evidence, true)
+  const targetDetail = await host('meetings/' + target)
+  assert.equal(targetDetail.pendingFollowups.length, 1)
+
+  await request('meetings/' + target + '/followups/carry', { followup_id: pending[0].id }, member, 403)
+  await host('meetings/' + target + '/followups/carry', { followup_id: pending[0].id })
+  await host('meetings/' + target + '/followups/carry', { followup_id: pending[0].id })
+  assert.equal(get('meeting', target).followups.length, 1)
+  assert.equal(all('task').filter((task) => task.origin?.followup_id).length, 0)
+
+  await request(
+    'meetings/' + target + '/followups/' + encodeURIComponent(pending[0].id) + '/convert',
+    { owner: 'u1', due: '2090-01-01' },
+    member,
+    403,
+  )
+  const task = await host(
+    'meetings/' + target + '/followups/' + encodeURIComponent(pending[0].id) + '/convert',
+    { owner: 'u1', due: '2090-01-01' },
+  )
+  assert.equal(task.origin.followup_id, pending[0].id)
+  assert.equal(task.owner, 'u1')
+  assert.equal(all('task').filter((item) => item.origin?.followup_id === pending[0].id).length, 1)
+  const repeated = await host(
+    'meetings/' + target + '/followups/' + encodeURIComponent(pending[0].id) + '/convert',
+    { owner: 'u1', due: '2090-01-01' },
+  )
+  assert.equal(repeated.duplicate, true)
+  assert.equal((await host('followups?project=' + project + '&mid=' + target)).length, 0)
+})
 test('创建幂等、成员权限、访客、草稿隔离、确认、更新原任务、完成与逾期', async () => {
   const input = { title: '周例会', participants: ['u1'], project_id: 'P100' }
   const create = () => request('meetings', input, u, 200, { 'Idempotency-Key': 'once' })

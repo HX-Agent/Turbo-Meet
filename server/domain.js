@@ -23,6 +23,7 @@ import {
 import { cfg } from './config.ts'
 import { pinModels } from './models.ts'
 import { isDate, day, similar, parseText, rules, plus } from './extract.ts'
+import { listFollowups, syncFollowups } from './followups.js'
 
 const name = z.string().trim().min(1).max(120)
 const ids = z.array(name).max(200)
@@ -73,6 +74,7 @@ export async function create(input, host) {
     rev: 0,
     items: [],
     summary: '',
+    followups: [],
     rows: [],
     media: [],
     blocked: [],
@@ -143,6 +145,8 @@ export async function listFor(uid, query = {}) {
 }
 export async function detail(m, uid, agent = false) {
   const { guest, blocked, context, cohosts, reviewer, ...dto } = m
+  if (['scheduled', 'live', 'review'].includes(m.status))
+    dto.pendingFollowups = await listFollowups(m.project_id, uid, m.id)
   if (m.host === uid)
     return {
       ...dto,
@@ -200,6 +204,7 @@ export async function resolveItem(m, input) {
   history.push({ ...event, action: reopen ? 'reopen' : 'close' })
   if (reopen) delete item.resolution
   else item.resolution = event
+  await syncFollowups(m, m.host, m.rev + 1)
   await audit(m.id, m.host, reopen ? '重新跟踪事项' : '关闭复盘事项', item.title)
   return await update(m)
 }
@@ -341,6 +346,7 @@ export async function review(m, body, publish, actor = m.host) {
   if (publish) {
     m.status = 'published'
     m.published = now()
+    await syncFollowups(m, actor, m.rev + 1)
     for (const [i, old] of drafts) {
       const t = {
         ...old,
