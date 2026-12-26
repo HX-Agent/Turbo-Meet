@@ -48,6 +48,32 @@
   color: #146c53;
   font-weight: 600;
 }
+.structuredSummary {
+  margin: 12px 0;
+  background: #fbfcfe;
+}
+.structuredSummary h3,
+.structuredSummary h4 {
+  margin: 0;
+}
+.structuredGroup {
+  border-top: 1px solid #e5ebef;
+  padding: 12px 0;
+}
+.structuredEntry {
+  border-left: 3px solid #d8e4e8;
+  padding: 8px 10px;
+  margin-top: 8px;
+  background: #fff;
+}
+.structuredEntry input,
+.structuredEntry select,
+.structuredGroup textarea {
+  margin-top: 6px;
+}
+.structuredEntry p {
+  margin: 5px 0;
+}
 .attendanceBlock .row {
   padding: 5px 0;
 }
