@@ -1,14 +1,20 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 
-const namePattern = /^(\d+)[^/]*\.sql$/
+// Migration names are part of the deployment contract. Keep the numeric
+// prefix at least three digits so a lexicographic listing cannot accidentally reorder
+// versions, and require a descriptive suffix for reviewability.
+const namePattern = /^(\d{3,})_[a-z][a-z0-9_-]*\.sql$/
+const defaultDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../migrations')
 
-export function migrationFiles(directory = path.resolve('migrations')) {
-  const files = fs
-    .readdirSync(directory)
-    .filter((name) => namePattern.test(name))
-    .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
+export function migrationFiles(directory = defaultDirectory) {
+  const sqlNames = fs.readdirSync(directory).filter((name) => name.toLowerCase().endsWith('.sql'))
+  const invalid = sqlNames.filter((name) => !namePattern.test(name))
+  if (invalid.length) throw Error('数据库迁移文件名不合规：' + invalid.join('、'))
+  const files = sqlNames
+    .sort((a, b) => Number(namePattern.exec(a)[1]) - Number(namePattern.exec(b)[1]))
     .map((name) => {
       const sql = fs.readFileSync(path.join(directory, name), 'utf8').replaceAll('\r\n', '\n')
       return { name, sql, digest: createHash('sha256').update(sql).digest('hex') }

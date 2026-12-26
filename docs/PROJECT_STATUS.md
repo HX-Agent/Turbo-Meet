@@ -15,6 +15,8 @@
 - LiveKit 会议、权限、主持人转移和会议生命周期
 - 本地中文 ASR、可选云端模型、Agent 会中预览和会后整理
 - PostgreSQL 连接池、事务、乐观版本和迁移摘要校验
+- PostgreSQL 专项回归已覆盖出席、跨会事项、报告、作业幂等和模型计量
+- 迁移目录会拒绝未按规范命名的 SQL 文件，并验证版本连续性
 - F-401 结构化会议摘要 PR [#44](https://github.com/HX-Agent/Turbo-Meet/pull/44)
 - F-402 待确认遗留事项 PR [#45](https://github.com/HX-Agent/Turbo-Meet/pull/45)
 - PostgreSQL 统一迁移基础设施分支正在开发
@@ -23,9 +25,8 @@
 
 1. 合并 PostgreSQL 标准化 PR，并在内网空库执行全部迁移。
 2. 将本地开发和普通测试逐步切换到临时 PostgreSQL。
-3. 为出席、跨会问题、报告、作业和模型计量补齐 PostgreSQL 专项回归。
-4. 继续推进边界优先的 TypeScript 迁移，不与业务功能混合提交。
-5. 建立浏览器会议和弱网测试的手动或定时任务。
+3. 继续推进边界优先的 TypeScript 迁移，不与业务功能混合提交。
+4. 建立浏览器会议和弱网测试的手动或定时任务。
 
 ## 暂未完成
 
