@@ -23,6 +23,12 @@ import {
 import { cfg } from './config.ts'
 import { pinModels } from './models.ts'
 import { isDate, day, similar, parseText, rules, plus } from './extract.ts'
+import {
+  buildStructuredSummary,
+  emptyStructuredSummary,
+  structuredSummarySchema,
+  validateStructuredEvidence,
+} from './structured-summary.ts'
 
 const name = z.string().trim().min(1).max(120)
 const ids = z.array(name).max(200)
@@ -73,6 +79,7 @@ export async function create(input, host) {
     rev: 0,
     items: [],
     summary: '',
+    structuredSummary: emptyStructuredSummary(),
     rows: [],
     media: [],
     blocked: [],
@@ -143,6 +150,8 @@ export async function listFor(uid, query = {}) {
 }
 export async function detail(m, uid, agent = false) {
   const { guest, blocked, context, cohosts, reviewer, ...dto } = m
+  dto.structuredSummary =
+    m.structuredSummary || buildStructuredSummary(m.summary || '', m.items || [], m.rev || 0, m.updated || 0, m.engine || '历史记录')
   if (m.host === uid)
     return {
       ...dto,
@@ -232,6 +241,7 @@ export async function signDecision(m, actor, input) {
 export const draftSchema = z.object({
   rev: z.number().int(),
   summary: z.string().trim().max(6000),
+  structuredSummary: structuredSummarySchema.optional(),
   items: z
     .array(
       z.object({
@@ -253,7 +263,27 @@ export const draftSchema = z.object({
 export async function review(m, body, publish, actor = m.host) {
   requireRev(m, body.rev)
   check(m.status === 'review', '当前会议不可编辑', 409)
-  const { summary, items } = draftSchema.parse(body)
+  const { summary, items, structuredSummary: submittedSummary } = draftSchema.parse(body)
+  let structuredSummary =
+    submittedSummary && submittedSummary.source.generatedAt > 0
+      ? submittedSummary
+      : buildStructuredSummary(summary, items, m.rev, now(), m.engine || '人工核对')
+  if (submittedSummary?.source.generatedAt > 0 && submittedSummary.source.revision !== m.rev) {
+    const withoutRevision = (value) => JSON.stringify({ ...value, source: { ...value.source, revision: 0 } })
+    check(
+      m.structuredSummary && withoutRevision(m.structuredSummary) === withoutRevision(submittedSummary),
+      '结构化摘要基于旧版本，请重新生成后再保存',
+      409,
+    )
+    structuredSummary = m.structuredSummary
+  }
+  check(
+    structuredSummary.source.revision === m.rev,
+    '结构化摘要基于旧版本，请重新生成后再保存',
+    409,
+  )
+  validateStructuredEvidence(structuredSummary, new Set(m.rows.map((r) => r.id)), publish)
+  structuredSummary.source.revision = m.rev + 1
   check(new Set(items.map((i) => i.id)).size === items.length, '重复的条目编号')
   const old = await prior(m),
     targets = new Set(),
@@ -334,10 +364,11 @@ export async function review(m, body, publish, actor = m.host) {
     rev: m.rev,
     items: m.items,
     summary: m.summary,
+    structuredSummary: m.structuredSummary,
     time: now(),
     by: actor,
   })
-  Object.assign(m, { summary, items })
+  Object.assign(m, { summary, items, structuredSummary })
   if (publish) {
     m.status = 'published'
     m.published = now()

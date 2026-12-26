@@ -354,10 +354,157 @@ function Evidence({ m, focus, setFocus }) {
     </section>
   )
 }
+const structuredStatusNames = {
+  resolved: '已解决',
+  partial: '部分解决',
+  pending: '待决',
+  insufficient: '信息不足 · 待核实',
+}
+function StructuredSummary({ data, edit, patch, onEvidence }) {
+  if (!data) return null
+  const field = (section, index, key, value) => {
+    const next = structuredSummaryClone(data)
+    if (section === 'purpose') next.purpose[key] = value
+    else next[section][index][key] = value
+    patch(next)
+  }
+  const refs = (entry) =>
+    entry.refs?.length ? (
+      <button className="text" type="button" onClick={() => onEvidence(entry.refs)}>
+        <BookOpen /> {entry.refs.length} 段原文
+      </button>
+    ) : (
+      <small className="warn">无原文引用 · {entry.status === 'insufficient' ? '待核实' : '请补充证据'}</small>
+    )
+  const group = (title, section, entries) => (
+    <div className="structuredGroup">
+      <h4>{title}</h4>
+      {!entries.length && <small>暂无记录</small>}
+      {entries.map((entry, index) => (
+        <div className="structuredEntry" key={entry.id}>
+          {edit ? (
+            <>
+              <input
+                value={entry.title}
+                maxLength={500}
+                aria-label={title + '内容'}
+                onChange={(e) => field(section, index, 'title', e.target.value)}
+              />
+              <div className="fields">
+                <select
+                  aria-label={title + '状态'}
+                  value={entry.status}
+                  onChange={(e) => field(section, index, 'status', e.target.value)}
+                >
+                  {Object.entries(structuredStatusNames)
+                    .filter(([key]) => section !== 'unresolved' || ['pending', 'insufficient'].includes(key))
+                    .map(([key, label]) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ))}
+                </select>
+                {section === 'problems' && (
+                  <input
+                    value={entry.handling}
+                    maxLength={1000}
+                    placeholder="处理方式"
+                    onChange={(e) => field(section, index, 'handling', e.target.value)}
+                  />
+                )}
+                {section === 'problems' && (
+                  <input
+                    value={entry.result}
+                    maxLength={1000}
+                    placeholder="处理结果"
+                    onChange={(e) => field(section, index, 'result', e.target.value)}
+                  />
+                )}
+                {section === 'results' && (
+                  <input
+                    value={entry.reason}
+                    maxLength={1000}
+                    placeholder="结果说明"
+                    onChange={(e) => field(section, index, 'reason', e.target.value)}
+                  />
+                )}
+                {section === 'unresolved' && (
+                  <>
+                    <input
+                      value={entry.owner}
+                      maxLength={120}
+                      placeholder="负责人 ID"
+                      aria-label="遗留事项负责人"
+                      onChange={(e) => field(section, index, 'owner', e.target.value)}
+                    />
+                    <input
+                      value={entry.due}
+                      type="date"
+                      aria-label="遗留事项截止日期"
+                      onChange={(e) => field(section, index, 'due', e.target.value)}
+                    />
+                  </>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <b>{entry.title}</b>
+              <small> · {structuredStatusNames[entry.status] || entry.status}</small>
+              {entry.handling && <p>处理：{entry.handling}</p>}
+              {entry.result && <p>结果：{entry.result}</p>}
+              {entry.reason && <p>说明：{entry.reason}</p>}
+            </>
+          )}
+          <div className="row sources">{refs(entry)}</div>
+        </div>
+      ))}
+    </div>
+  )
+  return (
+    <section className="structuredSummary card" aria-label="结构化会议摘要">
+      <div className="row">
+        <h3>结构化摘要</h3>
+        <small>每个字段都应回到原文核对</small>
+      </div>
+      <div className="structuredGroup">
+        <h4>会议目的</h4>
+        {edit ? (
+          <textarea
+            rows={2}
+            maxLength={2000}
+            aria-label="会议目的"
+            value={data.purpose.text}
+            onChange={(e) => field('purpose', 0, 'text', e.target.value)}
+          />
+        ) : (
+          <p className="pre">{data.purpose.text || '未提取到明确目的'}</p>
+        )}
+        <div className="row sources">{refs(data.purpose)}</div>
+      </div>
+      {group('主要问题', 'problems', data.problems)}
+      {group('处理结果', 'results', data.results)}
+      {group('遗留与行动候选', 'unresolved', data.unresolved)}
+    </section>
+  )
+}
+function structuredSummaryClone(data) {
+  return JSON.parse(JSON.stringify(data))
+}
 function Draft({ m, host, latest, lock, dirty }) {
   const { user, users, uid, tasks, setPanel, run, busy, toast, config } = useApp()
   const [items, setItems] = useState(m.items),
     [summary, setSummary] = useState(m.summary),
+    [structuredSummary, setStructuredSummary] = useState(
+      m.structuredSummary || {
+        version: 1,
+        purpose: { id: 'purpose', text: m.summary || '', refs: [] },
+        problems: [],
+        results: [],
+        unresolved: [],
+        source: { revision: m.rev, generatedAt: 0, engine: '历史记录' },
+      },
+    ),
     [focus, setFocus] = useState([]),
     [confirming, setConfirming] = useState(false)
   useEffect(() => {
@@ -490,6 +637,7 @@ function Draft({ m, host, latest, lock, dirty }) {
         taskRoute: m.taskRoute,
         items,
         summary,
+        structuredSummary,
       })
       lock(null)
       setConfirming(false)
@@ -600,6 +748,18 @@ function Draft({ m, host, latest, lock, dirty }) {
               </small>
             )}
           </div>
+          <StructuredSummary
+            data={structuredSummary}
+            edit={edit}
+            patch={(next) => {
+              mark()
+              setStructuredSummary(next)
+            }}
+            onEvidence={(refs) => {
+              setFocus(refs)
+              document.getElementById('evidence')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+            }}
+          />
           <fieldset className="draftFields" disabled={editGuard && edit}>
             {edit ? (
               <>
