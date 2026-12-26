@@ -36,6 +36,91 @@ import {
   PeopleSelect,
   api,
 } from './common'
+
+function PendingFollowups({ m, host }) {
+  const { users = [], run, busy, toast } = useApp()
+  const records = m.pendingFollowups || []
+  const [drafts, setDrafts] = useState({})
+  if (!records.length) return null
+  const patch = (id, value) => setDrafts((old) => ({ ...old, [id]: { ...old[id], ...value } }))
+  const carry = (record) =>
+    run(async () => {
+      await api('meetings/' + m.id + '/followups/carry', { followup_id: record.id })
+      toast('已带入本次会议')
+    })
+  const convert = (record) => {
+    const draft = drafts[record.id] || {}
+    if (!draft.owner || !draft.due) return toast('请补齐责任人和截止日期')
+    run(async () => {
+      await api('meetings/' + m.id + '/followups/' + encodeURIComponent(record.id) + '/convert', {
+        owner: draft.owner,
+        due: draft.due,
+      })
+      toast('已转为执行任务')
+    })
+  }
+  return (
+    <section className="card followupPanel">
+      <h3>待确认遗留事项</h3>
+      <p className="hint">这些事项不会自动创建任务或提醒。补齐责任人和日期后，才可由创建者转为任务。</p>
+      {records.map((record) => {
+        const draft = drafts[record.id] || {}
+        return (
+          <div className="followupCard" key={record.id}>
+            <div className="row">
+              <b>{record.title}</b>
+              <span className="badge">{record.status === 'needs_review' ? '需复核来源' : '待确认'}</span>
+            </div>
+            {record.reason && <p>{record.reason}</p>}
+            <small>
+              来源会议：{record.sourceMeeting?.title || record.source?.mid}
+              {record.evidence ? ' · 可回看原文' : ' · 原文不可用'}
+            </small>
+            <div className="inline">
+              <a
+                className="text"
+                href={'#/meeting/' + encodeURIComponent(record.source.mid) + '/' + encodeURIComponent(record.source.item)}
+              >
+                查看来源
+              </a>
+              {host && !record.carried && (
+                <button className="text" disabled={busy} onClick={() => carry(record)}>
+                  带入本次会议
+                </button>
+              )}
+              {host && record.carried && (
+                <>
+                  <select
+                    aria-label="遗留事项负责人"
+                    value={draft.owner || record.suggestedOwner || ''}
+                    onChange={(e) => patch(record.id, { owner: e.target.value })}
+                  >
+                    <option value="">选择负责人</option>
+                    {users.filter((item) => !item.disabled).map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name} ({item.id})
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    aria-label="遗留事项截止日期"
+                    type="date"
+                    value={draft.due || ''}
+                    onChange={(e) => patch(record.id, { due: e.target.value })}
+                  />
+                  <button disabled={busy} onClick={() => convert(record)}>
+                    转为任务
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )
+      })}
+    </section>
+  )
+}
+
 function Lobby({ m, host }) {
   const manage = m.status === 'live' ? m.permissions?.manage : host
   const { config, uid, user, tasks, meetings, setPanel, run, join, busy } = useApp()
@@ -51,6 +136,7 @@ function Lobby({ m, host }) {
   return (
     <div className="columns">
       <div className="stack">
+        <PendingFollowups m={m} host={host} />
         <section className="card">
           <h2>议程与项目背景</h2>
           <p className="pre">{m.agenda || '未设置议程'}</p>
@@ -543,6 +629,7 @@ function Draft({ m, host, latest, lock, dirty }) {
   return (
     <div className="columns draftGrid">
       <div className="stack">
+        <PendingFollowups m={m} host={host || !!m.permissions?.review} />
         {edit && !host && (
           <div className="hint">你和会议创建者都可以审核、发布纪要。任一方发布后，纪要即锁定。</div>
         )}

@@ -10,7 +10,7 @@ import { relay } from './loopback.js'
 async function boot() {
   if (cfg.serverMode) {
     const applied = await db
-      .prepare("SELECT 1 FROM schema_migrations WHERE name='005_model_calls.sql'")
+      .prepare("SELECT 1 FROM schema_migrations WHERE name='006_followups.sql'")
       .get()
     if (!applied) throw Error('尚未应用数据库迁移')
   }

@@ -51,3 +51,21 @@
 .attendanceBlock .row {
   padding: 5px 0;
 }
+.followupPanel {
+  border-left: 3px solid #d38a28;
+}
+.followupPanel > h3 {
+  margin-top: 0;
+}
+.followupCard {
+  padding: 10px 0;
+  border-top: 1px solid var(--line, #e2e8ee);
+}
+.followupCard p {
+  margin: 5px 0;
+}
+.followupCard select,
+.followupCard input[type='date'] {
+  width: auto;
+  min-width: 135px;
+}
