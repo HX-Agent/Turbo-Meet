@@ -15,6 +15,7 @@ import {
   notice,
 } from './db.js'
 import { isDate } from './extract.ts'
+import { canReview } from './roles.js'
 
 const identifier = z.string().trim().min(1).max(120)
 const followupPrefix = 'followup:'
@@ -179,7 +180,7 @@ export async function carryFollowup(mid, actor, input) {
   return atomic(async () => {
     const { followup_id } = z.object({ followup_id: identifier }).parse(input)
     const target = await meeting(mid, actor)
-    check(target.host === actor, '只有会议创建者可以带入遗留事项', 403)
+    check(target.host === actor || (target.status === 'review' && canReview(target, actor)), '只有会议审核权限人员可以带入遗留事项', 403)
     check(['scheduled', 'live', 'review'].includes(target.status), '当前会议不可带入遗留事项', 409)
     const { record, source } = await loadVisibleFollowup(followup_id, actor)
     check(source.id !== target.id, '不能把本次会议事项带回本次会议', 409)
@@ -213,7 +214,7 @@ export async function convertFollowup(mid, actor, followupIdValue, input) {
       .parse(input)
     check(isDate(due), '请选择有效截止日期')
     const target = await meeting(mid, actor)
-    check(target.host === actor, '只有会议创建者可以转为任务', 403)
+    check(target.host === actor || (target.status === 'review' && canReview(target, actor)), '只有会议审核权限人员可以转为任务', 403)
     check(['scheduled', 'live', 'review', 'published'].includes(target.status), '当前会议不可转为任务', 409)
     const { record, source } = await loadVisibleFollowup(followupIdValue, actor)
     check(source.project_id === target.project_id, '事项不属于当前项目', 404)

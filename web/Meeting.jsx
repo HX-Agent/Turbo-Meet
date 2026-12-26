@@ -629,7 +629,7 @@ function Draft({ m, host, latest, lock, dirty }) {
   return (
     <div className="columns draftGrid">
       <div className="stack">
-        <PendingFollowups m={m} host={host} />
+        <PendingFollowups m={m} host={host || !!m.permissions?.review} />
         {edit && !host && (
           <div className="hint">你和会议创建者都可以审核、发布纪要。任一方发布后，纪要即锁定。</div>
         )}
