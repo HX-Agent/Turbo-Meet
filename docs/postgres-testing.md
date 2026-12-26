@@ -19,4 +19,16 @@ npm.cmd run test:postgres
 docker rm -f ameet-pg-test
 ```
 
-GitHub Actions 使用独立的 PostgreSQL service。未设置 `AMEET_PG_TEST=1` 时，测试会跳过，普通 SQLite 测试不需要数据库服务。
+也可以启动项目提供的本地 PostgreSQL 服务。密码只从环境变量读取，不写入 compose 文件：
+
+```powershell
+$env:POSTGRES_PASSWORD = '仅用于本机临时库的密码'
+docker compose -f compose.postgres.yaml up -d --wait
+$env:DATABASE_DRIVER = 'postgres'
+$env:DATABASE_URL = 'postgres://postgres:仅用于本机临时库的密码@127.0.0.1:5432/ameet'
+npm run check:migrations
+```
+
+正式服务器仍由 `compose.server.yaml` 的 `migrate` 服务使用 Docker Secret 执行迁移。应用启动和 `/readyz` 会核对全部迁移文件的编号、名称和 SHA-256 摘要，不再只检查某一个固定文件名。
+
+GitHub Actions 使用独立的 PostgreSQL service。未设置 `AMEET_PG_TEST=1` 时，测试会跳过，普通 SQLite 测试只用于迁移完成前的兼容回归。

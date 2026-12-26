@@ -76,6 +76,8 @@ if (enabled) await prepareDatabase()
 test('PostgreSQL · 迁移、事务回滚、会议子表、并发版本和任务事件', { skip: !enabled }, async () => {
   const { db, get, put } = dbModule
   const { transaction, userTasks, listDocuments } = postgresModule
+  const { verifyAppliedMigrations } = await import('../server/migrations.js')
+  assert.equal((await verifyAppliedMigrations(db)).latest, '005_model_calls.sql')
   const users = [
     { id: 'pg-u1', name: 'PG主持人', admin: false, aliases: [], department: '' },
     { id: 'pg-u2', name: 'PG成员', admin: false, aliases: [], department: '' },
@@ -140,6 +142,119 @@ test('PostgreSQL · 迁移、事务回滚、会议子表、并发版本和任务
   assert.equal(documents.length, 1)
   assert.equal(documents[0].summary, '第一次更新')
   assert.equal(documents[0].matched, true)
+})
+
+test('PostgreSQL · 出席、跨会事项、报告、作业和模型计量', { skip: !enabled }, async () => {
+  const { db, put, enqueue, now } = dbModule
+  const [{ sampleAttendance, attendance }, issues, reports, models] = await Promise.all([
+    import('../server/attendance.js?postgres-modules=' + Date.now()),
+    import('../server/issues.js?postgres-modules=' + Date.now()),
+    import('../server/reports.js?postgres-modules=' + Date.now()),
+    import('../server/models.ts?postgres-modules=' + Date.now()),
+  ])
+  const { ParticipantInfo_State } = await import('livekit-server-sdk')
+
+  const project = 'pg-modules-project'
+  const started = now() - 45 * 60 * 1000
+  const baseMeeting = (id, title, start, items, startedAt = start) => ({
+    id,
+    host: 'pg-u1',
+    chair: 'pg-u1',
+    participants: ['pg-u2'],
+    project_id: project,
+    title,
+    status: 'published',
+    rev: 1,
+    start,
+    scheduled: start,
+    started: startedAt,
+    ended: startedAt + 30 * 60 * 1000,
+    published: startedAt + 31 * 60 * 1000,
+    rsvp: {},
+    blocked: [],
+    guest: null,
+    media: [],
+    rows: [],
+    items,
+    summary: 'PostgreSQL 模块回归',
+    context: {},
+  })
+  const root = baseMeeting('pg-root', 'PG 跨会问题', started - 7 * 86400000, [
+    { id: 'pg-question', kind: 'question', title: '接口验收标准待确认', reason: '', refs: [], state: 'include' },
+  ], started - 7 * 86400000)
+  const source = baseMeeting('pg-source', 'PG 跨会决策', started, [
+    {
+      id: 'pg-decision',
+      kind: 'decision',
+      title: '采用自动化验收清单',
+      reason: '',
+      refs: [],
+      state: 'include',
+      confirmation: { by: 'pg-u1', at: started + 1 },
+    },
+  ])
+  await put('meeting', root)
+  await put('meeting', source)
+
+  const at = started + 2 * 60 * 1000
+  await sampleAttendance(
+    source.id,
+    [{ sid: 'pg-attendance-sid', identity: 'pg-u1', joinedAtMs: started, state: ParticipantInfo_State.ACTIVE }],
+    at,
+  )
+  await db
+    .prepare('UPDATE attendance_sessions SET left_ms=? WHERE meeting_id=? AND sid=?')
+    .run(started + 20 * 60 * 1000, source.id, 'pg-attendance-sid')
+  const attendanceResult = await attendance({ ...source, started, ended: started + 30 * 60 * 1000 })
+  assert.equal(attendanceResult.members[0].uid, 'pg-u1')
+  assert.equal(attendanceResult.members[0].ms, 20 * 60 * 1000)
+
+  await issues.changeIssue(project, 'pg-u1', {
+    action: 'link',
+    issue: { mid: root.id, item: 'pg-question' },
+    source: { mid: source.id, item: 'pg-decision' },
+  })
+  const issueIndex = await issues.projectIndex(project, 'pg-u1')
+  const tracked = issueIndex.issues.find((item) => item.mid === root.id && item.item === 'pg-question')
+  assert.equal(tracked.updates[0].item, 'pg-decision')
+
+  const jobId = await enqueue(source.id, 'caption', { track: 'pg-track', to: 12 }, 'pg-job')
+  assert.equal(jobId, 'pg-job')
+  await enqueue(source.id, 'caption', { track: 'pg-track', to: 18 }, 'pg-job')
+  const job = await db.prepare('SELECT payload,state FROM jobs WHERE id=?').get('pg-job')
+  assert.deepEqual(job.payload, { track: 'pg-track', to: 12 })
+  assert.equal(job.state, 'waiting')
+
+  const day = new Date(started + 8 * 3600000).toISOString().slice(0, 10)
+  const month = day.slice(0, 7) + '-01'
+  const report = await reports.saveReport('pg-u1', { project, period: 'month', date: month })
+  assert.match(report.id, /^[0-9a-f-]{36}$/)
+  const loadedReport = await reports.readReport('pg-u1', {
+    project,
+    period: 'month',
+    date: month,
+    snapshot: report.id,
+  })
+  assert.equal(loadedReport.history[0].id, report.id)
+  await reports.subscribe('pg-u1', { project, period: 'month', enabled: true })
+  const currentReport = await reports.readReport('pg-u1', { project, period: 'month', date: month })
+  assert.equal(currentReport.subscriptions.length, 1)
+  await reports.subscribe('pg-u1', { project, period: 'month', enabled: false })
+
+  await models.measured(
+    { kind: 'llm', id: 'pg-test', model: 'fixture', inputPerMillion: 1, outputPerMillion: 2 },
+    'PostgreSQL 回归',
+    async (meter) => {
+      meter.input = 12
+      meter.output = 5
+      return 'ok'
+    },
+  )
+  const dashboard = await models.modelDashboard()
+  const usage = dashboard.stats.find((row) => row.model === 'pg-test / fixture')
+  assert.equal(usage.calls, 1)
+  assert.equal(usage.inputs, 12)
+  assert.equal(usage.outputs, 5)
 })
 
 after(async () => {

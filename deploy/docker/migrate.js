@@ -1,8 +1,12 @@
 import fs from 'node:fs'
-import { createHash } from 'node:crypto'
 import { Client } from 'pg'
+import { migrationFiles } from '../../server/migrations.js'
 const read = (key) => fs.readFileSync(process.env[key + '_FILE'], 'utf8').trim()
-const c = new Client({ password: read('PGPASSWORD') })
+const c = new Client(
+  process.env.DATABASE_URL
+    ? { connectionString: process.env.DATABASE_URL }
+    : { password: read('PGPASSWORD') },
+)
 await c.connect()
 try {
   await c.query('BEGIN')
@@ -17,20 +21,15 @@ try {
   await c.query(
     'CREATE TABLE IF NOT EXISTS schema_migrations(name text PRIMARY KEY,digest text NOT NULL,applied_at timestamptz DEFAULT now())',
   )
-  for (const file of fs
-    .readdirSync('migrations')
-    .filter((f) => /^\d+.*\.sql$/.test(f))
-    .sort()) {
-    const sql = fs.readFileSync('migrations/' + file, 'utf8').replaceAll('\r\n', '\n')
-    const digest = createHash('sha256').update(sql).digest('hex')
-    const prior = (await c.query('SELECT digest FROM schema_migrations WHERE name=$1', [file])).rows[0]
+  for (const file of migrationFiles()) {
+    const prior = (await c.query('SELECT digest FROM schema_migrations WHERE name=$1', [file.name])).rows[0]
     if (prior) {
-      if (prior.digest !== digest) throw Error('已应用的迁移发生变化 ' + file)
+      if (prior.digest !== file.digest) throw Error('已应用的迁移发生变化 ' + file.name)
       continue
     }
-    await c.query(sql)
-    await c.query('INSERT INTO schema_migrations(name,digest) VALUES($1,$2)', [file, digest])
-    console.log('已应用', file)
+    await c.query(file.sql)
+    await c.query('INSERT INTO schema_migrations(name,digest) VALUES($1,$2)', [file.name, file.digest])
+    console.log('已应用', file.name)
   }
   await c.query('COMMIT')
 } catch (e) {

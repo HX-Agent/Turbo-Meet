@@ -13,6 +13,8 @@
     "dev": "vite",
     "test": "node --experimental-strip-types --test --test-concurrency=1 test/*.test.js",
     "test:postgres": "node --test test/postgres.test.mjs",
+    "check:migrations": "node scripts/check-migrations.mjs",
+    "check:sensitive": "node scripts/check-sensitive-files.mjs",
     "mcp": "node server/mcp.js",
     "setup": "node scripts/setup.js",
     "check": "node scripts/check.js",

@@ -5,7 +5,7 @@ import { cfg, media } from './config.ts'
 import { EventEmitter } from 'node:events'
 import { AsyncLocalStorage } from 'node:async_hooks'
 fs.mkdirSync(media, { recursive: true })
-const pg = cfg.serverMode ? await import('./postgres.js') : null
+const pg = cfg.databaseDriver === 'postgres' ? await import('./postgres.js') : null
 export const db = pg ? pg.db : new DatabaseSync(cfg.dir + '/ameet.sqlite')
 if (!pg)
   db.exec(`

@@ -2,9 +2,11 @@ import fs from 'node:fs'
 import { validateTaskConfig } from './task-port.ts'
 import type { Profile } from './models.ts'
 import path from 'node:path'
-const serverMode = process.env.AMEET_SERVER === '1'
-if (!serverMode && fs.existsSync('.env')) process.loadEnvFile('.env')
+if (!process.env.AMEET_SERVER && fs.existsSync('.env')) process.loadEnvFile('.env')
 const e = process.env
+const serverMode = e.AMEET_SERVER === '1'
+const databaseDriver = (e.DATABASE_DRIVER || (serverMode ? 'postgres' : 'sqlite')) as 'postgres' | 'sqlite'
+if (!['postgres', 'sqlite'].includes(databaseDriver)) throw Error('DATABASE_DRIVER 必须是 postgres 或 sqlite')
 function required(key: string): string {
   if (!e[key]) throw Error('缺少服务器配置 ' + key)
   return e[key]
@@ -16,6 +18,8 @@ const host = e.HOST || '127.0.0.1',
   port = Number(e.PORT || 3860)
 export type Config = {
   serverMode: boolean
+  databaseDriver: 'postgres' | 'sqlite'
+  databaseURL?: string
   host: string
   port: number
   base: string
@@ -45,6 +49,8 @@ export type Config = {
 }
 export const cfg: Config = {
   serverMode,
+  databaseDriver,
+  databaseURL: e.DATABASE_URL,
   host,
   port,
   base: (e.BASE_URL || 'http://127.0.0.1:' + port).replace(/\/$/, ''),
@@ -82,6 +88,10 @@ for (const [project, ids] of cfg.approvers) {
   )
     throw Error('请检查 DECISION_APPROVERS 项目及用户 ID')
 }
+if (serverMode && databaseDriver !== 'postgres') throw Error('服务器模式必须使用 PostgreSQL')
+if (databaseDriver === 'postgres' && !e.DATABASE_URL) {
+  for (const key of ['PGHOST', 'PGDATABASE', 'PGUSER', 'PGPASSWORD_FILE']) required(key)
+}
 if (serverMode) {
   if (
     cfg.llm &&
@@ -92,8 +102,7 @@ if (serverMode) {
       new URL(cfg.llm).password)
   )
     throw Error('云端模型须配置 HTTPS 地址、模型和密钥')
-  for (const key of ['PGHOST', 'PGDATABASE', 'PGUSER', 'PGPASSWORD_FILE', 'BASE_URL', 'DATA_DIR'])
-    required(key)
+  for (const key of ['BASE_URL', 'DATA_DIR']) required(key)
   if (
     cfg.demo ||
     cfg.trial ||

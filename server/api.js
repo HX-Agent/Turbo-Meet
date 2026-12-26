@@ -57,6 +57,7 @@ import {
   resolveItem,
 } from './domain.js'
 import { parseText } from './extract.ts'
+import { verifyAppliedMigrations } from './migrations.js'
 import { ask, observe, preview, refreshPreview, stopAgent } from './agent.ts'
 import * as live from './live.js'
 import { convert } from './audio.ts'
@@ -167,9 +168,8 @@ app.get('/readyz', async (req, res) => {
     const options = await modelOptions()
     status.llm = options.local || !!options.llm
     status.asr = options.localASR || !!options.asr
-    status.migrated =
-      !cfg.serverMode ||
-      !!(await db.prepare("SELECT 1 FROM schema_migrations WHERE name='005_model_calls.sql'").get())
+    if (cfg.databaseDriver === 'postgres') await verifyAppliedMigrations(db)
+    status.migrated = true
   } catch {}
   try {
     await live.service().listRooms()
