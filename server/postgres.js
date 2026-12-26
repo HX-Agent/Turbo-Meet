@@ -1,9 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { Pool } from 'pg'
-import { credential } from './config.ts'
+import { cfg, credential } from './config.ts'
 
 const pool = new Pool({
-  password: credential('PGPASSWORD'),
+  ...(cfg.databaseURL ? { connectionString: cfg.databaseURL } : { password: credential('PGPASSWORD') }),
   max: 8,
   connectionTimeoutMillis: 5000,
   idleTimeoutMillis: 15000,

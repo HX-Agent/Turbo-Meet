@@ -7,13 +7,9 @@ import { seed } from './domain.js'
 import { pauseJobs, startJobs } from './jobs.js'
 import { recoverAgents } from './agent.ts'
 import { relay } from './loopback.js'
+import { verifyAppliedMigrations } from './migrations.js'
 async function boot() {
-  if (cfg.serverMode) {
-    const applied = await db
-      .prepare("SELECT 1 FROM schema_migrations WHERE name='005_model_calls.sql'")
-      .get()
-    if (!applied) throw Error('尚未应用数据库迁移')
-  }
+  if (cfg.databaseDriver === 'postgres') await verifyAppliedMigrations(db)
   await atomic(seed)
   for await (const m of liveMeetings())
     if (m.record) {

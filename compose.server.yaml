@@ -52,6 +52,7 @@ services:
       livekit: {condition: service_started}
     environment:
       AMEET_SERVER: "1"
+      DATABASE_DRIVER: postgres
       DEMO: "false"
       AMEET_INTERNET_TRIAL: "0"
       HOST: 0.0.0.0

@@ -76,6 +76,8 @@ if (enabled) await prepareDatabase()
 test('PostgreSQL · 迁移、事务回滚、会议子表、并发版本和任务事件', { skip: !enabled }, async () => {
   const { db, get, put } = dbModule
   const { transaction, userTasks, listDocuments } = postgresModule
+  const { verifyAppliedMigrations } = await import('../server/migrations.js')
+  assert.equal((await verifyAppliedMigrations(db)).latest, '005_model_calls.sql')
   const users = [
     { id: 'pg-u1', name: 'PG主持人', admin: false, aliases: [], department: '' },
     { id: 'pg-u2', name: 'PG成员', admin: false, aliases: [], department: '' },
