@@ -282,7 +282,7 @@ export function initSpeakerReview(meeting: MeetingSource): LockedSpeakerReview {
     }
   })
 
-  const segments: Record<string, SpeakerSegment> = Object.create(null)
+  const segments: Record<string, SpeakerSegment> = {}
   for (const row of rows) {
     const roleId = roleOfRow.get(row.id) ?? null
     const role = roles.find((r) => r.roleId === roleId)
@@ -406,8 +406,8 @@ function changeReview(
     role.status = next.status
     role.confidence = next.confidence
     stampVerification(role, actor, at)
-    const before: Record<string, SpeakerSegment> = Object.create(null)
-    const after: Record<string, SpeakerSegment> = Object.create(null)
+    const before: Record<string, SpeakerSegment> = {}
+    const after: Record<string, SpeakerSegment> = {}
     for (const seg of Object.values(review.segments)) {
       if (seg.roleId !== role.roleId) continue
       const overridden =
@@ -561,12 +561,12 @@ function changeReview(
     const uidValue = validUid(mappedUid)
     const targets = [...new Set(targetIds)]
     const before = {
-      roles: Object.create(null) as Record<string, SpeakerRole>,
-      segments: Object.create(null) as Record<string, SpeakerSegment>,
+      roles: {} as Record<string, SpeakerRole>,
+      segments: {} as Record<string, SpeakerSegment>,
     }
     const after = {
-      roles: Object.create(null) as Record<string, SpeakerRole>,
-      segments: Object.create(null) as Record<string, SpeakerSegment>,
+      roles: {} as Record<string, SpeakerRole>,
+      segments: {} as Record<string, SpeakerSegment>,
       explicitSegmentIds: [] as string[],
     }
     for (const targetId of targets) {
