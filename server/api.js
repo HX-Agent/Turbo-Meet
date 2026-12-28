@@ -54,11 +54,16 @@ import {
   review,
   taskChange,
   taskProposals,
+  taskDeliveries,
   decideTaskProposal,
+  reopenTaskProposal,
   retryTaskDelivery,
+  retryTaskDeliveries,
+  previewPublish,
   setProcessing,
   resolveItem,
 } from './domain.js'
+import { taskProposalDecisionSchema } from './task-changes.ts'
 import { parseText } from './extract.ts'
 import { ask, observe, preview, refreshPreview, stopAgent } from './agent.ts'
 import * as live from './live.js'
@@ -172,7 +177,7 @@ app.get('/readyz', async (req, res) => {
     status.asr = options.localASR || !!options.asr
     status.migrated =
       !cfg.serverMode ||
-      !!(await db.prepare("SELECT 1 FROM schema_migrations WHERE name='006_task_delivery.sql'").get())
+      !!(await db.prepare("SELECT 1 FROM schema_migrations WHERE name='007_task_delivery.sql'").get())
   } catch {}
   try {
     await live.service().listRooms()
@@ -455,6 +460,9 @@ async function taskViews(uid, tasks) {
           readable.add(mid)
       }
   }
+  const allProposals = await taskProposals(uid, 'pending')
+  const pendingByTask = new Map()
+  for (const p of allProposals) pendingByTask.set(p.taskId, (pendingByTask.get(p.taskId) || 0) + 1)
   return list.map((t) => {
     const allowed = (mid) => mid === t.mid || readable.has(mid)
     let source = t.origin?.mid || t.history.find((e) => e.mid)?.mid || t.mid
@@ -470,6 +478,7 @@ async function taskViews(uid, tasks) {
       url: connected(cfg, t) ? t.url : undefined,
       history,
       revision: t.history.length,
+      pendingProposals: pendingByTask.get(t.id) || 0,
       origin: allowed(t.origin?.mid) ? t.origin : undefined,
     }
   })
@@ -539,20 +548,39 @@ api.post('/issues', async (req, res) => {
   res.json(await changeIssue(req.body?.project, req.uid, req.body))
 })
 api.get('/tasks', async (req, res) => res.json(await taskViews(req.uid)))
+api.get('/tasks/:id', async (req, res) => {
+  const visible = (await taskViews(req.uid)).find((t) => t.id === req.params.id)
+  check(visible, '任务不存在或无权查看', 404)
+  const [proposals, deliveries] = await Promise.all([
+    taskProposals(req.uid, '', visible.id),
+    taskDeliveries(req.uid, visible.id),
+  ])
+  res.json({ ...visible, proposals, deliveries })
+})
+api.post('/tasks/:id/retry-deliveries', async (req, res) => {
+  webOnly(req)
+  res.json(await atomic(() => retryTaskDeliveries(req.params.id, req.uid)))
+})
 api.get('/task-changes', async (req, res) => {
   webOnly(req)
   const status = z.string().max(100).optional().parse(req.query.status)
-  res.json(await taskProposals(req.uid, status || ''))
+  const taskId = z.string().max(120).optional().parse(req.query.taskId)
+  res.json(await taskProposals(req.uid, status || '', taskId || ''))
 })
 api.post('/task-changes/:id/approve', async (req, res) => {
   webOnly(req)
-  const reason = z.string().trim().max(600).default('').parse(req.body?.reason || '')
+  const { reason } = taskProposalDecisionSchema.parse(req.body || {})
   res.json(await atomic(() => decideTaskProposal(req.params.id, req.uid, true, reason)))
 })
 api.post('/task-changes/:id/reject', async (req, res) => {
   webOnly(req)
-  const reason = z.string().trim().max(600).default('').parse(req.body?.reason || '')
+  const { reason } = taskProposalDecisionSchema.parse(req.body || {})
   res.json(await atomic(() => decideTaskProposal(req.params.id, req.uid, false, reason)))
+})
+api.post('/task-changes/:id/reopen', async (req, res) => {
+  webOnly(req)
+  const { reason } = taskProposalDecisionSchema.parse(req.body || {})
+  res.json(await atomic(() => reopenTaskProposal(req.params.id, req.uid, reason)))
 })
 api.post('/task-deliveries/:id/retry', async (req, res) => {
   webOnly(req)
@@ -1079,18 +1107,49 @@ api.post(root + '/retry-job', async (req, res) => {
     .run(now(), m.id, req.body.id)
   res.json({})
 })
+api.post(root + '/publish-preview', async (req, res) => {
+  webOnly(req)
+  const m = await read(req)
+  check(m.host === req.uid || chair(m) === req.uid, '无权访问或会议不存在', 404)
+  check(m.status === 'review', '会议已经发布或正在重新整理', 409)
+  check(canReview(m, req.uid), '审核权限已失效', 403)
+  res.json(await previewPublish(m, req.body || {}))
+})
 for (const route of ['draft', 'publish'])
   api.post(root + '/' + route, async (req, res) => {
     webOnly(req)
-    const rev = await atomic(async () => {
+    const key = route === 'publish' ? req.get('Idempotency-Key') : null
+    check(!key || key.length <= 200, '请求编号过长')
+    const out = await atomic(async () => {
       const m = await read(req)
       check(m.host === req.uid || chair(m) === req.uid, '无权访问或会议不存在', 404)
+      const requestKey = key ? hash('publish|' + req.uid + '|' + m.id + '|' + key) : null
+      const payloadHash = requestKey
+        ? hash(
+            JSON.stringify({
+              rev: req.body?.rev,
+              summary: req.body?.summary,
+              items: req.body?.items,
+              taskChanges: req.body?.taskChanges || [],
+              taskRoute: req.body?.taskRoute ?? null,
+            }),
+          )
+        : null
+      if (requestKey) {
+        const existing = await get('request', requestKey)
+        if (existing) {
+          check(existing.body === payloadHash, '请求编号已用于不同参数', 409)
+          return { ...(existing.result || { rev: m.rev }), idempotent: true }
+        }
+      }
       check(m.status === 'review', '会议已经发布或正在重新整理', 409)
       check(canReview(m, req.uid), '审核权限已失效', 403)
       await review(m, req.body, route === 'publish', req.uid)
-      return m.rev
+      const result = { rev: m.rev }
+      if (requestKey) await put('request', { id: requestKey, mid: m.id, body: payloadHash, result })
+      return result
     })
-    res.json({ rev })
+    res.json(out)
   })
 api.use((req, res) => res.status(404).json({ error: '接口不存在' }))
 app.use(express.static('dist'))

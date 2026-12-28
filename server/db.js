@@ -67,7 +67,13 @@ export async function put(kind, value, notifyMembers = true) {
   if (kind === 'task') {
     signal(value.owner)
     signal(value.host)
+    for (const uid of value.collaborators || []) signal(uid)
   }
+  if (kind === 'task_proposal') {
+    signal(value.approver)
+    signal(value.proposer)
+  }
+  if (kind === 'task_delivery') signal(value.recipient)
   if (kind === 'notice') signal(value.uid)
   return value
 }
@@ -154,9 +160,23 @@ export async function notifications(uid) {
 export async function markRead(uid, id) {
   if (pg) {
     const result = await db.query(
-      "UPDATE notices SET body=jsonb_set(body,'{read}','true') WHERE user_id=$1 AND (body->>'read')='false' AND ($2::text IS NULL OR id=$2)",
+      "UPDATE notices SET body=jsonb_set(body,'{read}','true') WHERE user_id=$1 AND (body->>'read')='false' AND ($2::text IS NULL OR id=$2) RETURNING body->>'deliveryId' AS delivery_id",
       [uid, id ?? null],
     )
+    const deliveryIds = [...new Set(result.rows.map((r) => r.delivery_id).filter(Boolean))]
+    if (deliveryIds.length) {
+      const acked = await db.query(
+        `UPDATE task_deliveries
+         SET body=jsonb_set(jsonb_set(body,'{status}','"acknowledged"'),'{acknowledgedAt}',to_jsonb($3::bigint))
+         WHERE id=ANY($1::text[]) AND recipient_id=$2 AND status<>'acknowledged'
+         RETURNING task_id`,
+        [deliveryIds, uid, now()],
+      )
+      for (const row of acked.rows) {
+        const task = await get('task', row.task_id)
+        if (task?.host) signal(task.host)
+      }
+    }
     if (result.rowCount) signal(uid)
     return
   }
@@ -164,8 +184,11 @@ export async function markRead(uid, id) {
     await put('notice', { ...n, read: true })
     if (n.deliveryId) {
       const delivery = await get('task_delivery', n.deliveryId)
-      if (delivery && delivery.status !== 'acknowledged')
+      if (delivery && delivery.status !== 'acknowledged') {
         await put('task_delivery', { ...delivery, status: 'acknowledged', acknowledgedAt: now() })
+        const task = await get('task', delivery.taskId)
+        if (task?.host) signal(task.host)
+      }
     }
   }
 }

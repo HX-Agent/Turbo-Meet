@@ -140,6 +140,49 @@ test('PostgreSQL · 迁移、事务回滚、会议子表、并发版本和任务
   assert.equal(documents.length, 1)
   assert.equal(documents[0].summary, '第一次更新')
   assert.equal(documents[0].matched, true)
+
+  // Verify 007_task_delivery.sql tables and PG markRead delivery acknowledgement sync
+  const { markRead, notice } = dbModule
+  const proposal = {
+    id: 'pg-prop-1',
+    taskId: task.id,
+    meetingId: meeting.id,
+    projectId: 'pg-project',
+    meetingRev: 2,
+    baseRevision: 1,
+    action: 'update',
+    before: { title: task.title, owner: 'pg-u1', due: '2027-01-01', collaborators: ['pg-u2'], status: 'pending' },
+    after: { title: task.title, owner: 'pg-u1', due: '2027-01-05', collaborators: ['pg-u2'], status: 'pending' },
+    proposer: 'pg-u2',
+    approver: 'pg-u1',
+    itemId: null,
+    reason: 'PG 验证更正提案',
+    status: 'pending',
+    createdAt: Date.now(),
+  }
+  await put('task_proposal', proposal)
+  assert.equal((await get('task_proposal', proposal.id)).status, 'pending')
+
+  const deliveryId = 'task-delivery:' + task.id + ':1:pg-u2'
+  await put('task_delivery', {
+    id: deliveryId,
+    taskId: task.id,
+    proposalId: proposal.id,
+    meetingId: meeting.id,
+    recipient: 'pg-u2',
+    revision: 1,
+    channel: 'in_app',
+    title: 'PG 任务通知',
+    status: 'sent',
+    attempts: 1,
+    createdAt: Date.now(),
+    sentAt: Date.now(),
+  })
+  const noticeId = await notice('pg-u2', meeting.id, 'PG 任务通知', task.id, { deliveryId })
+  await markRead('pg-u2', noticeId)
+  const acked = await get('task_delivery', deliveryId)
+  assert.equal(acked.status, 'acknowledged')
+  assert.ok(acked.acknowledgedAt > 0)
 })
 
 after(async () => {

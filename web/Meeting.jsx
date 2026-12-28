@@ -360,7 +360,10 @@ function Draft({ m, host, latest, lock, dirty }) {
     [summary, setSummary] = useState(m.summary),
     [taskChanges, setTaskChanges] = useState(m.taskChangeSuggestions || []),
     [focus, setFocus] = useState([]),
-    [confirming, setConfirming] = useState(false)
+    [confirming, setConfirming] = useState(false),
+    [previewData, setPreviewData] = useState(null),
+    [publishError, setPublishError] = useState('')
+  const publishKey = useRef(crypto.randomUUID())
   useEffect(() => {
     if (m.status !== 'published') return
     const part = location.hash.split('/')[3]
@@ -380,15 +383,17 @@ function Draft({ m, host, latest, lock, dirty }) {
   }, [m.id, m.status])
   const edit = m.permissions?.review && m.status === 'review'
   const open = (m.taskOptions || tasks).filter(
-    (t) =>
-      t.host === m.host &&
-      (host || t.owner === uid) &&
-      t.project_id === m.project_id &&
-      !['done', 'cancelled'].includes(t.status),
+    (t) => t.project_id === m.project_id && !['done', 'cancelled'].includes(t.status),
+  )
+  const reopenable = (m.reopenableTasks || []).filter(
+    (t) => t.project_id === m.project_id && t.status === 'cancelled',
   )
   const changes = items.filter((i) => i.kind === 'task' && i.state === 'include')
   const targeted = new Set(changes.map((i) => i.target).filter(Boolean))
   const cancelable = open.filter((t) => !targeted.has(t.id))
+  const deferredItems = items.filter(
+    (i) => (i.kind === 'task' && i.state === 'hold') || (i.kind === 'question' && i.state === 'include'),
+  )
   const stale = dirty && (m.rev !== latest.rev || latest.status !== 'review')
   useEffect(() => {
     if (stale) document.querySelector('.conflictPanel')?.scrollIntoView({ block: 'nearest' })
@@ -406,6 +411,9 @@ function Draft({ m, host, latest, lock, dirty }) {
   const mark = () => {
     lock(m)
     setConfirming(false)
+    setPreviewData(null)
+    setPublishError('')
+    publishKey.current = crypto.randomUUID()
   }
   const jump = () => {
     const item = incomplete[0] || noSource[0] || missing[0]
@@ -484,19 +492,41 @@ function Draft({ m, host, latest, lock, dirty }) {
         ),
     )
   }
-  async function submit(publish) {
+  async function openPublishPreview() {
+    setPublishError('')
     await run(async () => {
-      await api('meetings/' + m.id + '/' + (publish ? 'publish' : 'draft'), {
-        rev: m.rev,
-        taskRoute: m.taskRoute,
+      const data = await api('meetings/' + m.id + '/publish-preview', {
         items,
-        summary,
         taskChanges,
       })
-      lock(null)
-      setConfirming(false)
-      toast(publish ? '纪要已发布，任务已进入跟进列表' : '草稿已保存')
+      setPreviewData(data)
+      setConfirming(true)
     })
+  }
+  async function submit(publish) {
+    setPublishError('')
+    try {
+      await run(async () => {
+        await api(
+          'meetings/' + m.id + '/' + (publish ? 'publish' : 'draft'),
+          {
+            rev: m.rev,
+            taskRoute: m.taskRoute,
+            items,
+            summary,
+            taskChanges,
+          },
+          publish ? { key: publishKey.current } : undefined,
+        )
+        lock(null)
+        setConfirming(false)
+        setPreviewData(null)
+        publishKey.current = crypto.randomUUID()
+        toast(publish ? '纪要已发布，任务已进入跟进列表' : '草稿已保存')
+      })
+    } catch (e) {
+      if (publish) setPublishError(e?.message || '发布失败，草稿内容已保留，可修正后重试')
+    }
   }
   const attribution = (i) =>
     i.kind === 'viewpoint'
@@ -640,28 +670,80 @@ function Draft({ m, host, latest, lock, dirty }) {
                 </select>
               </div>
             )}
-            {edit && cancelable.length > 0 && (
+            {edit && (cancelable.length > 0 || reopenable.length > 0) && (
               <div className="taskChangeSuggestions">
                 <h4>已分派任务变更建议</h4>
-                <p className="hint">新版纪要没有继续列出这些任务时，默认继续执行。勾选后提交取消建议，由原分派人确认。</p>
+                <p className="hint">新版纪要没有继续列出这些任务时，默认继续执行。勾选后提交取消或重开建议，由原分派人确认。</p>
                 {cancelable.map((t) => {
-                  const checked = taskChanges.some((x) => x.taskId === t.id && x.action === 'cancel')
+                  const current = taskChanges.find((x) => x.taskId === t.id && x.action === 'cancel')
                   return (
-                    <label className="check" key={t.id}>
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) => {
-                          mark()
-                          setTaskChanges((old) =>
-                            e.target.checked
-                              ? [...old, { taskId: t.id, action: 'cancel', reason: '本次纪要建议取消' }]
-                              : old.filter((x) => x.taskId !== t.id),
-                          )
-                        }}
-                      />
-                      建议取消「{t.title}」 · {user(t.owner).name} · {t.due}
-                    </label>
+                    <div className="taskSuggestionRow" key={t.id}>
+                      <label className="check">
+                        <input
+                          type="checkbox"
+                          checked={!!current}
+                          onChange={(e) => {
+                            mark()
+                            setTaskChanges((old) =>
+                              e.target.checked
+                                ? [...old, { taskId: t.id, action: 'cancel', reason: '本次纪要建议取消' }]
+                                : old.filter((x) => x.taskId !== t.id),
+                            )
+                          }}
+                        />
+                        建议取消「{t.title}」 · {user(t.owner).name} · {t.due}
+                      </label>
+                      {current && (
+                        <input
+                          maxLength={600}
+                          aria-label={'取消原因 · ' + t.title}
+                          value={current.reason}
+                          placeholder="填写建议取消原因"
+                          onChange={(e) => {
+                            mark()
+                            setTaskChanges((old) =>
+                              old.map((x) => (x.taskId === t.id ? { ...x, reason: e.target.value } : x)),
+                            )
+                          }}
+                        />
+                      )}
+                    </div>
+                  )
+                })}
+                {reopenable.map((t) => {
+                  const current = taskChanges.find((x) => x.taskId === t.id && x.action === 'reopen')
+                  return (
+                    <div className="taskSuggestionRow" key={t.id}>
+                      <label className="check">
+                        <input
+                          type="checkbox"
+                          checked={!!current}
+                          onChange={(e) => {
+                            mark()
+                            setTaskChanges((old) =>
+                              e.target.checked
+                                ? [...old, { taskId: t.id, action: 'reopen', reason: '本次纪要建议重新打开' }]
+                                : old.filter((x) => x.taskId !== t.id),
+                            )
+                          }}
+                        />
+                        建议重新打开（已取消）「{t.title}」 · {user(t.owner).name} · {t.due}
+                      </label>
+                      {current && (
+                        <input
+                          maxLength={600}
+                          aria-label={'重开原因 · ' + t.title}
+                          value={current.reason}
+                          placeholder="填写建议重新打开原因"
+                          onChange={(e) => {
+                            mark()
+                            setTaskChanges((old) =>
+                              old.map((x) => (x.taskId === t.id ? { ...x, reason: e.target.value } : x)),
+                            )
+                          }}
+                        />
+                      )}
+                    </div>
                   )
                 })}
               </div>
@@ -688,7 +770,8 @@ function Draft({ m, host, latest, lock, dirty }) {
                       (t) => t.owner === i.owner && t.due === i.due && t.id !== i.target,
                     )
                     const other = group.filter((t) => t.id !== i.id)
-                    const task = (m.taskOptions || tasks).find((t) => t.id === (i.target || i.task_id))
+                    const liveTask = tasks.find((t) => t.id === (i.task_id || i.target))
+                    const task = liveTask || (m.taskOptions || []).find((t) => t.id === (i.target || i.task_id))
                     const bind = (k) => ({
                       value: i[k] || '',
                       onChange: (e) => patch(i.id, { [k]: e.target.value }),
@@ -771,19 +854,26 @@ function Draft({ m, host, latest, lock, dirty }) {
                         ) : (
                           <>
                             <b>
-                              {index + 1}. {i.title}
+                              {index + 1}. {kind === 'task' && task ? task.title : i.title}
                             </b>
                             {i.reason && <p>{i.reason}</p>}
                             {i.taskChange?.status === 'pending' && (
                               <p className="hint">任务更正待原分派人确认，当前仍按原任务值执行。</p>
                             )}
-                            {(i.owner || task?.owner) && (
+                            {i.taskChange?.status === 'rejected' && (
+                              <p className="hint">该条任务更正已被驳回，当前仍按原任务值执行。</p>
+                            )}
+                            {i.taskChange?.status === 'applied' && (
+                              <p className="hint">任务更正已批准生效。</p>
+                            )}
+                            {(task?.owner || i.owner) && (
                               <p>
-                                {user(i.taskChange?.status === 'pending' && task ? task.owner : i.owner).name} ·{' '}
-                                {i.taskChange?.status === 'pending' && task ? task.due : i.due}{' '}
+                                {user(task ? task.owner : i.owner).name} ·{' '}
+                                {task ? task.due : i.due}{' '}
                                 {task && (
                                   <button className="text" onClick={() => setPanel({ task: task.id })}>
-                                    {stateNames[task.status]} <ArrowUpRight />
+                                    {stateNames[task.status]} · v{task.revision || task.history?.length || 1}{' '}
+                                    <ArrowUpRight />
                                   </button>
                                 )}
                               </p>
@@ -884,14 +974,72 @@ function Draft({ m, host, latest, lock, dirty }) {
             <>
               <footer className="actions">
                 {confirming && (
-                  <div className="hint" role="alert">
-                    确认向 {m.participants.length} 位内部参会人发布纪要与原文，并下发 {changes.length}{' '}
-                    条任务（其中更新 {changes.filter((t) => t.target).length} 条，另有 {taskChanges.length} 条变更建议）？
-                    {config.hook && '已启用外部事件通知。'}
-                    {changes.some((i) => !i.target) &&
-                      (m.taskRoute ? '新任务将发送至「' + m.taskRoute.label + '」。' : '新任务保存在本地。')}
-                    {changes.some((i) => i.target) && '更新的任务沿用原去向。'}发布后本版锁定。
+                  <div className="hint publishPreview" role="alert">
+                    <b>发布预览</b>
+                    <p>
+                      确认向 {m.participants.length} 位内部参会人发布纪要与原文：新建{' '}
+                      {previewData ? previewData.create.length : changes.filter((t) => !t.target).length}{' '}
+                      条任务，提交{' '}
+                      {previewData
+                        ? previewData.proposals.length
+                        : changes.filter((t) => t.target).length + taskChanges.length}{' '}
+                      条变更审批建议，{previewData ? previewData.deferred.length : deferredItems.length}{' '}
+                      条待确认/暂缓项不进入执行任务列表。
+                      {config.hook && '已启用外部事件通知。'}
+                      {changes.some((i) => !i.target) &&
+                        (m.taskRoute ? '新任务将发送至「' + m.taskRoute.label + '」。' : '新任务保存在本地。')}
+                      {changes.some((i) => i.target) && '更新的任务沿用原去向。'}发布后本版锁定。
+                    </p>
+                    {previewData?.create?.length > 0 && (
+                      <div className="previewGroup">
+                        <strong>将新建执行任务</strong>
+                        {previewData.create.map((c) => (
+                          <div className="previewRow" key={c.itemId}>
+                            <span>
+                              {c.title} · {c.owner ? user(c.owner).name : '待指定'} · {c.due || '未设日期'}
+                            </span>
+                            {c.evidence?.[0] && (
+                              <small>
+                                证据 [{stamp(c.evidence[0].at)}] {c.evidence[0].text}
+                              </small>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {previewData?.proposals?.length > 0 && (
+                      <div className="previewGroup">
+                        <strong>将提交审批的更正/取消/重开建议（批准前原值生效）</strong>
+                        {previewData.proposals.map((p, idx) => (
+                          <div className="previewRow" key={p.taskId + '-' + idx}>
+                            <span>
+                              {p.action === 'cancel' ? '建议取消' : p.action === 'reopen' ? '建议重开' : '建议更正'} ·{' '}
+                              {p.before.title}（{user(p.before.owner).name} · {p.before.due} →{' '}
+                              {user(p.after.owner).name} · {p.after.due} / {stateNames[p.after.status] || p.after.status}
+                              ） · 审批人：{user(p.approver).name}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {previewData?.deferred?.length > 0 && (
+                      <div className="previewGroup">
+                        <strong>待确认/暂缓项（不会进入执行任务）</strong>
+                        {previewData.deferred.map((d) => (
+                          <div className="previewRow" key={d.itemId}>
+                            <span>
+                              {d.title} · <small>{d.reason}</small>
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
+                )}
+                {publishError && (
+                  <p className="warn" role="alert">
+                    {publishError}（草稿已保留，可直接重试）
+                  </p>
                 )}
                 <div className="reviewState" role="status">
                   <b>{dirty ? '有未保存修改' : '已保存'}</b>
@@ -914,7 +1062,7 @@ function Draft({ m, host, latest, lock, dirty }) {
                 <button
                   className="primary"
                   disabled={busy || bad}
-                  onClick={() => (confirming ? submit(true) : setConfirming(true))}
+                  onClick={() => (confirming ? submit(true) : openPublishPreview())}
                 >
                   <Send />
                   {confirming ? '确认发布并下发' : '审核发布'}

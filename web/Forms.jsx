@@ -401,12 +401,33 @@ export function CopyBox({ value }) {
     </div>
   )
 }
+const proposalActionNames = { update: '建议更正', cancel: '建议取消', reopen: '建议重开' }
+const proposalStateNames = { pending: '待审批', approved: '已批准', applied: '已批准生效', rejected: '已驳回' }
+const deliveryStateNames = { pending: '待发送', sent: '已发送', acknowledged: '已读确认', failed: '发送失败' }
+const feedbackSourceNames = { web: '网页反馈', external: '外部同步', proposal: '审批生效', meeting: '会议派发' }
+
 export function TaskPanel({ t }) {
-  const { run, close, uid, user, meetings, busy } = useApp()
+  const { run, close, uid, user, meetings, busy, toast } = useApp()
   const latest = t?.revision ?? t?.history.length
   const [revision, setRevision] = useState(latest)
   const stale = revision !== latest
   const [status, setStatus] = useState(t?.status === 'pending' ? 'doing' : 'done')
+  const [reopenStatus, setReopenStatus] = useState('pending')
+  const [detail, setDetail] = useState(null)
+  const [actionProposal, setActionProposal] = useState(null)
+  const [proposalReason, setProposalReason] = useState('')
+  const loadDetail = async () => {
+    if (!t?.id) return
+    try {
+      setDetail(await api('tasks/' + t.id))
+    } catch {}
+  }
+  React.useEffect(() => {
+    setDetail(null)
+    setActionProposal(null)
+    setProposalReason('')
+    if (t?.id) void loadDetail()
+  }, [t?.id, latest, t?.updated])
   if (!t)
     return (
       <Modal title="任务" close={close}>
@@ -414,13 +435,16 @@ export function TaskPanel({ t }) {
       </Modal>
     )
   const m = meetings.find((m) => m.id === t.mid)
+  const proposals = detail?.proposals || []
+  const deliveries = detail?.deliveries || []
+  const failedDeliveries = deliveries.filter((d) => d.status === 'failed' && d.canRetry)
   return (
     <Modal title="任务详情" close={close}>
       <h2>{t.title}</h2>
       <div className="inline">
         <Badge value={t.status} />
         <Avatar uid={t.owner} />
-        {user(t.owner).name} · {t.due} 截止
+        {user(t.owner).name} · {t.due} 截止 · v{latest}
       </div>
       <p>{t.project_id}</p>
       {t.origin?.mid && t.origin.mid !== t.mid && meetings.some((x) => x.id === t.origin.mid) && (
@@ -466,8 +490,33 @@ export function TaskPanel({ t }) {
             </a>
           )}
         </div>
+      ) : t.status === 'cancelled' ? (
+        t.host === uid && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              const data = Object.fromEntries(new FormData(e.target))
+              run(async () => {
+                await api('tasks/' + t.id, { ...data, revision, reopen: true })
+                close()
+                toast('任务已重新打开')
+              })
+            }}
+          >
+            <label>
+              重新打开任务
+              <select name="status" value={reopenStatus} onChange={(e) => setReopenStatus(e.target.value)}>
+                <option value="pending">恢复为待接收</option>
+                <option value="doing">恢复为进行中</option>
+              </select>
+            </label>
+            <textarea name="note" maxLength={600} placeholder="请填写重新打开任务的原因" required />
+            <button className="primary full" disabled={busy || stale}>
+              重新打开任务
+            </button>
+          </form>
+        )
       ) : (
-        t.status !== 'cancelled' &&
         [t.host, t.owner].includes(uid) && (
           <form
             onSubmit={(e) => {
@@ -492,7 +541,7 @@ export function TaskPanel({ t }) {
                 ].map((v) => (
                   <option key={v} value={v}>
                     {v === 'cancelled'
-                      ? '取消任务（不可恢复）'
+                      ? '取消任务（需填写原因，可由分派人重开）'
                       : v === 'doing'
                         ? '接收并开始'
                         : v === 'pending'
@@ -531,6 +580,152 @@ export function TaskPanel({ t }) {
           </form>
         )
       )}
+      {proposals.length > 0 && (
+        <>
+          <h3>更正与审批记录</h3>
+          {proposals.map((p) => (
+            <div key={p.id} className="history">
+              <b>
+                {proposalActionNames[p.action] || p.action} · {proposalStateNames[p.status] || p.status}
+              </b>
+              <small>
+                提案人：{user(p.proposer).name} · 审批人：{user(p.decidedBy || p.approver).name} ·{' '}
+                {fmt(p.decidedAt || p.createdAt)}
+              </small>
+              <small>
+                {user(p.before.owner).name} · {p.before.due}（{stateNames[p.before.status] || p.before.status}） →{' '}
+                {user(p.after.owner).name} · {p.after.due}（{stateNames[p.after.status] || p.after.status}）
+              </small>
+              {p.reason && <p>提案原因：{p.reason}</p>}
+              {p.decisionReason && <p>审批意见：{p.decisionReason}</p>}
+              {(p.canApprove || p.canReopen) && (
+                <div className="inline">
+                  {p.canApprove && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          run(async () => {
+                            await api('task-changes/' + p.id + '/approve', {})
+                            await loadDetail()
+                          })
+                        }
+                      >
+                        批准并生效
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setActionProposal({ id: p.id, mode: 'reject' })
+                          setProposalReason('')
+                        }}
+                      >
+                        驳回
+                      </button>
+                    </>
+                  )}
+                  {p.canReopen && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setActionProposal({ id: p.id, mode: 'reopen' })
+                        setProposalReason('')
+                      }}
+                    >
+                      重新打开审批
+                    </button>
+                  )}
+                </div>
+              )}
+              {actionProposal?.id === p.id && (
+                <div className="inlineReasonBox">
+                  <input
+                    maxLength={600}
+                    value={proposalReason}
+                    placeholder={actionProposal.mode === 'reject' ? '请填写驳回原因' : '请填写重新打开原因'}
+                    onChange={(e) => setProposalReason(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={busy || !proposalReason.trim()}
+                    onClick={() =>
+                      run(async () => {
+                        await api('task-changes/' + p.id + '/' + actionProposal.mode, {
+                          reason: proposalReason.trim(),
+                        })
+                        setActionProposal(null)
+                        setProposalReason('')
+                        await loadDetail()
+                      })
+                    }
+                  >
+                    确认提交
+                  </button>
+                  <button type="button" className="text" onClick={() => setActionProposal(null)}>
+                    取消
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </>
+      )}
+      {deliveries.length > 0 && (
+        <>
+          <div className="row">
+            <h3>通知投递回执</h3>
+            {failedDeliveries.length > 0 && (
+              <button
+                type="button"
+                className="text"
+                disabled={busy}
+                onClick={() =>
+                  run(async () => {
+                    const r = await api('tasks/' + t.id + '/retry-deliveries', {})
+                    toast('已补发 ' + r.retried + ' 条失败通知')
+                    await loadDetail()
+                  })
+                }
+              >
+                补发全部失败项（{failedDeliveries.length}）
+              </button>
+            )}
+          </div>
+          {deliveries.map((d) => (
+            <div key={d.id} className="history">
+              <div className="row">
+                <b>
+                  {user(d.recipient).name} · {deliveryStateNames[d.status] || d.status}
+                </b>
+                {d.canRetry && (
+                  <button
+                    type="button"
+                    className="text"
+                    disabled={busy}
+                    onClick={() =>
+                      run(async () => {
+                        await api('task-deliveries/' + d.id + '/retry', {})
+                        toast('通知已补发')
+                        await loadDetail()
+                      })
+                    }
+                  >
+                    重试发送
+                  </button>
+                )}
+              </div>
+              <small>
+                v{d.revision} · 尝试 {d.attempts} 次 · {fmt(d.acknowledgedAt || d.sentAt || d.createdAt)}
+              </small>
+              {d.lastError && <p className="warn">{d.lastError}</p>}
+            </div>
+          ))}
+        </>
+      )}
       <h3>变更记录</h3>
       {t.history
         .slice()
@@ -539,9 +734,12 @@ export function TaskPanel({ t }) {
           <div key={i} className="history">
             <b>
               {user(h.by).name} · {stateNames[h.action] || h.action}
+              {h.revision ? ' · v' + h.revision : ''}
             </b>
             <small>
-              {fmt(h.at)} · {h.oldDue && h.oldDue !== h.due ? h.oldDue + ' → ' : ''}
+              {fmt(h.at)}
+              {h.source ? ' · ' + (feedbackSourceNames[h.source] || h.source) : ''} ·{' '}
+              {h.oldDue && h.oldDue !== h.due ? h.oldDue + ' → ' : ''}
               {h.due}
             </small>
             {h.note && <p>{h.note}</p>}

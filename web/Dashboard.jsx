@@ -380,11 +380,25 @@ export function Library({ project = '', search = '' }) {
   )
 }
 export function Tasks({ initial }) {
-  const { tasks, users, uid, taskChanges = [], user, run, busy } = useApp()
+  const { tasks, users, uid, taskChanges = [], user, run, busy, setPanel } = useApp()
   const [filter, setFilter] = useState(['pendingMine', 'lateMine'].includes(initial) ? initial : 'all'),
     [project, setProject] = useState(''),
     [person, setPerson] = useState(''),
-    [q, setQ] = useState('')
+    [q, setQ] = useState(''),
+    [changeTab, setChangeTab] = useState('pending'),
+    [allChanges, setAllChanges] = useState(null),
+    [inlineAction, setInlineAction] = useState(null),
+    [inlineReason, setInlineReason] = useState('')
+  const loadChanges = async (mode = changeTab) => {
+    if (mode !== 'all') return
+    try {
+      setAllChanges(await api('task-changes'))
+    } catch {}
+  }
+  useEffect(() => {
+    if (changeTab === 'all') void loadChanges('all')
+  }, [changeTab, taskChanges.length])
+  const shownChanges = changeTab === 'all' ? allChanges || taskChanges : taskChanges
   const options = {
     all: '全部任务',
     mine: '我的任务',
@@ -415,47 +429,122 @@ export function Tasks({ initial }) {
     )
   return (
     <>
-      {taskChanges.length > 0 && (
+      {(taskChanges.length > 0 || changeTab === 'all') && (
         <section className="card taskChangePanel">
           <div className="row">
             <h2>
-              任务变更待确认 <small>{taskChanges.filter((p) => p.canApprove).length} 项待我处理</small>
+              任务变更审批 <small>{taskChanges.filter((p) => p.canApprove).length} 项待我处理</small>
             </h2>
-          </div>
-          {taskChanges.map((p) => (
-            <div className="line taskChangeRow" key={p.id}>
-              <div className="grow">
-                <b>{p.action === 'cancel' ? '建议取消' : '建议更正'} · {p.after.title}</b>
-                <small>
-                  {p.before.owner && user(p.before.owner).name} · {p.before.due || '未设截止日'}
-                  {' → '}
-                  {p.after.owner && user(p.after.owner).name} · {p.after.due || '未设截止日'}
-                </small>
-                <small>{p.reason || '未填写原因'}</small>
-              </div>
-              {p.canApprove ? (
-                <div className="inline">
-                  <button
-                    disabled={busy}
-                    onClick={() => run(() => api('task-changes/' + p.id + '/approve', {}))}
-                  >
-                    批准并生效
-                  </button>
-                  <button
-                    disabled={busy}
-                    onClick={() => {
-                      const reason = prompt('请填写驳回原因')
-                      if (reason) run(() => api('task-changes/' + p.id + '/reject', { reason }))
-                    }}
-                  >
-                    驳回
-                  </button>
-                </div>
-              ) : (
-                <span className="muted">等待原分派人确认</span>
-              )}
+            <div className="inline">
+              <button
+                className={changeTab === 'pending' ? 'on' : 'text'}
+                onClick={() => setChangeTab('pending')}
+              >
+                待处理
+              </button>
+              <button
+                className={changeTab === 'all' ? 'on' : 'text'}
+                onClick={() => setChangeTab('all')}
+              >
+                全部记录
+              </button>
             </div>
-          ))}
+          </div>
+          {shownChanges.length ? (
+            shownChanges.map((p) => (
+              <div className="line taskChangeRow" key={p.id}>
+                <div className="grow">
+                  <b>
+                    {p.action === 'cancel' ? '建议取消' : p.action === 'reopen' ? '建议重开' : '建议更正'} ·{' '}
+                    {p.after.title}
+                  </b>
+                  <small>
+                    {p.before.owner && user(p.before.owner).name} · {p.before.due || '未设截止日'}
+                    {' → '}
+                    {p.after.owner && user(p.after.owner).name} · {p.after.due || '未设截止日'}
+                  </small>
+                  <small>
+                    {p.reason || '未填写原因'}
+                    {p.decisionReason ? ' · 审批意见：' + p.decisionReason : ''}
+                  </small>
+                  {inlineAction?.id === p.id && (
+                    <div className="inlineReasonBox">
+                      <input
+                        maxLength={600}
+                        value={inlineReason}
+                        placeholder={inlineAction.mode === 'reject' ? '请填写驳回原因' : '请填写重新打开原因'}
+                        onChange={(e) => setInlineReason(e.target.value)}
+                      />
+                      <button
+                        className="primary"
+                        disabled={busy || !inlineReason.trim()}
+                        onClick={() =>
+                          run(async () => {
+                            await api('task-changes/' + p.id + '/' + inlineAction.mode, {
+                              reason: inlineReason.trim(),
+                            })
+                            setInlineAction(null)
+                            setInlineReason('')
+                            await loadChanges()
+                          })
+                        }
+                      >
+                        确认
+                      </button>
+                      <button className="text" onClick={() => setInlineAction(null)}>
+                        取消
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <div className="inline">
+                  <button className="text" onClick={() => setPanel({ task: p.taskId })}>
+                    查看任务
+                  </button>
+                  {p.canApprove ? (
+                    <>
+                      <button
+                        disabled={busy}
+                        onClick={() =>
+                          run(async () => {
+                            await api('task-changes/' + p.id + '/approve', {})
+                            await loadChanges()
+                          })
+                        }
+                      >
+                        批准并生效
+                      </button>
+                      <button
+                        disabled={busy}
+                        onClick={() => {
+                          setInlineAction({ id: p.id, mode: 'reject' })
+                          setInlineReason('')
+                        }}
+                      >
+                        驳回
+                      </button>
+                    </>
+                  ) : p.canReopen ? (
+                    <button
+                      disabled={busy}
+                      onClick={() => {
+                        setInlineAction({ id: p.id, mode: 'reopen' })
+                        setInlineReason('')
+                      }}
+                    >
+                      重新打开
+                    </button>
+                  ) : (
+                    <span className="muted">
+                      {p.status === 'pending' ? '等待原分派人确认' : p.status === 'applied' ? '已生效' : '已驳回'}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ))
+          ) : (
+            <Empty>暂无变更记录</Empty>
+          )}
         </section>
       )}
       <section className="card">
