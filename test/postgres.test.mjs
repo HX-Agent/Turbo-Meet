@@ -140,6 +140,34 @@ test('PostgreSQL · 迁移、事务回滚、会议子表、并发版本和任务
   assert.equal(documents.length, 1)
   assert.equal(documents[0].summary, '第一次更新')
   assert.equal(documents[0].matched, true)
+
+  const { applySpeakerReview } = await import('../server/speaker-review.ts')
+  const beforeReview = await get('meeting', meeting.id)
+  const review = await applySpeakerReview(
+    beforeReview,
+    {
+      rev: beforeReview.rev,
+      sharedTrackIds: ['pg-track'],
+      roles: [{ roleId: 'role-A', mappedUid: 'pg-u1', candidateUids: ['pg-u2'], confidence: 'low' }],
+      segments: { 'pg-segment': { roleId: 'role-A' } },
+    },
+    'pg-u1',
+    users,
+  )
+  await put('meeting', beforeReview)
+  const persisted = await get('meeting', meeting.id)
+  assert.deepEqual(persisted.speakerReview, review)
+  assert.deepEqual(persisted.rows, meeting.rows)
+  assert.equal(persisted.summary, '第一次更新')
+  const jsonb = await db.prepare("SELECT body->'speakerReview' AS review FROM meetings WHERE id=?").get(meeting.id)
+  assert.deepEqual(jsonb.review, review)
+  assert.ok(review.history.some((entry) => entry.scope === 'segment'))
+  for (const user of users) {
+    const listed = await listDocuments(user.id, { q: '', project_id: 'pg-project', person: '' })
+    assert.equal(listed.length, 1)
+    assert.equal(listed[0].id, meeting.id)
+    assert.equal(Object.hasOwn(listed[0], 'speakerReview'), false)
+  }
 })
 
 after(async () => {

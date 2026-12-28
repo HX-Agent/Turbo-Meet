@@ -16,6 +16,7 @@ Turbo Meet uses incremental TypeScript migration. The goal is stronger contracts
 - `server/integrations.ts` types directory synchronization, verified identities, messages, and business references.
 - `server/audio.ts` types WAV conversion, local ASR scheduling, and transcription tracks.
 - `server/extract.ts` types Chinese date parsing, transcript rows, rule extraction, and normalized analysis items.
+- `server/speaker-review.ts` defines the locked `meeting.speakerReview` contract, patch/preview/summary schemas, and shared-microphone speaker attribution helpers.
 - `web/Models.tsx` consumes the shared model-management types.
 
 ## Deliberately remaining in JavaScript

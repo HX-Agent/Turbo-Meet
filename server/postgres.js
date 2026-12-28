@@ -99,7 +99,7 @@ export async function userTasks(uid) {
 export async function listDocuments(uid, { q, project_id, person }) {
   // A transcript match is a boolean, never a snippet from a private draft.
   const { rows } = await sql(
-    `SELECT (m.body-'context'-'guest'-'blocked') AS meta,
+    `SELECT (m.body-'context'-'guest'-'blocked'-'speakerReview') AS meta,
   CASE WHEN m.host_id=$1 THEN coalesce(d.content,p.content)
        WHEN m.status='published' THEN p.content END AS content,
   CASE WHEN $2::text<>'' AND (m.host_id=$1 OR m.status='published') THEN EXISTS(

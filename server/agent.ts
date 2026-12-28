@@ -5,10 +5,11 @@ import { cfg } from './config.ts'
 import { liveMeetings, audit, check, get, now, people, visibleTasks } from './db.js'
 import { analyze, day, rules } from './extract.ts'
 import { aliases, askModel, type Member, type Row, type Draft } from './agent-model.ts'
+import { speakerEvidence, type MeetingSource } from './speaker-review.ts'
 import type { TextMeeting } from './models.ts'
 
 type Item = Draft['items'][number] & { confirmation?: { by: string } }
-type Meeting = TextMeeting & {
+type Meeting = TextMeeting & Pick<MeetingSource, 'media' | 'speakerReview'> & {
   id: string
   host: string
   participants: string[]
@@ -112,7 +113,7 @@ export async function refreshPreview(mid: string) {
           mapper: c.mapper,
           signal: c.controller.signal,
         })
-      : rules(rows, day(m.started), users)
+      : rules(rows, day(m.started), users, [], speakerEvidence({ ...m, rows }))
     const current = await get('meeting', mid)
     check(
       contexts.get(mid) === c &&
@@ -234,7 +235,7 @@ async function localAnswer(m: Meeting, question: string, rows: Row[], users: Mem
       m.status === 'live'
         ? current?.analysis && !current.pending
           ? current.analysis
-          : rules(rows, day(m.started), users)
+          : rules(rows, day(m.started), users, [], speakerEvidence({ ...m, rows }))
         : m
     const included = result.items
       .filter((i) => i.state === 'include' && (!kind || i.kind === kind))

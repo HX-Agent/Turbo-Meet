@@ -26,9 +26,9 @@ function infer(data) {
     child.send(data)
   })
 }
-export async function offline(m, users, previous, rows) {
+export async function offline(m, users, previous, rows, speaker) {
   const date = day(m.started || m.start)
-  const base = rules(rows, date, users, previous)
+  const base = rules(rows, date, users, previous, speaker)
   const parts = [[]]
   let size = 0
   for (const [i, r] of rows.entries()) {
@@ -58,6 +58,7 @@ export async function offline(m, users, previous, rows) {
         rows,
         users,
         previous,
+        speaker,
       )
       for (const item of extra) {
         if (item.kind === 'task') item.state = 'hold'

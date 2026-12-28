@@ -22,7 +22,8 @@ import {
 } from './db.js'
 import { cfg } from './config.ts'
 import { pinModels } from './models.ts'
-import { isDate, day, similar, parseText, rules, plus } from './extract.ts'
+import { isDate, day, similar, parseText, rules, plus, namedTaskOwner } from './extract.ts'
+import { currentSpeakerReview, presentSpeakerView, speakerEvidence, summarizeSpeakerAttendance } from './speaker-review.ts'
 
 const name = z.string().trim().min(1).max(120)
 const ids = z.array(name).max(200)
@@ -101,7 +102,20 @@ export async function listFor(uid, query = {}) {
       (to && day(m.start) > to)
     )
       continue
-    const { rows, items, summary, media, guest, blocked, context, matched, cohosts, reviewer, ...meta } = m
+    const {
+      rows,
+      items,
+      summary,
+      media,
+      guest,
+      blocked,
+      context,
+      matched,
+      cohosts,
+      reviewer,
+      speakerReview,
+      ...meta
+    } = m
     const show = m.host === uid || m.status === 'published'
     if (
       q &&
@@ -142,13 +156,19 @@ export async function listFor(uid, query = {}) {
   return out.sort((a, b) => b.start - a.start)
 }
 export async function detail(m, uid, agent = false) {
-  const { guest, blocked, context, cohosts, reviewer, ...dto } = m
+  const { guest, blocked, context, cohosts, reviewer, speakerReview, ...dto } = m
+  const review = async () => ({
+    speakerReview: currentSpeakerReview(m),
+    speakerView: presentSpeakerView(m, await people()),
+    speakerAttendance: summarizeSpeakerAttendance(m),
+  })
   if (m.host === uid)
     return {
       ...dto,
       guestExpiry: guest?.expires,
       context,
       audit: await meetingHistory('audit', m.id),
+      ...(!agent && !blocked?.includes(uid) && ['review', 'published'].includes(m.status) ? await review() : {}),
     }
   if (!agent && manages(m, uid))
     return { ...dto, guestExpiry: guest?.expires, media: [], items: [], summary: '' }
@@ -157,10 +177,15 @@ export async function detail(m, uid, agent = false) {
     return {
       ...dto,
       items: m.items.map((i) => ({ ...i, candidates: i.candidates?.filter((id) => editable.has(id)) })),
+      ...await review(),
     }
   }
   if (m.status !== 'published') return { ...dto, rows: [], media: [], items: [], summary: '' }
-  return { ...dto, items: m.items.filter((i) => i.state === 'include').map(({ candidates, ...i }) => i) }
+  return {
+    ...dto,
+    items: m.items.filter((i) => i.state === 'include').map(({ candidates, ownerConfirmed, ...i }) => i),
+    speakerView: presentSpeakerView(m, agent ? [] : await people(), { publicOnly: true }),
+  }
 }
 export async function prior(m) {
   return (await visibleTasks(m.host)).filter(
@@ -240,6 +265,7 @@ export const draftSchema = z.object({
         title: z.string().trim().min(1).max(500),
         reason: z.string().trim().max(1000).default(''),
         owner: z.string().max(120).default(''),
+        ownerConfirmed: z.boolean().optional(),
         due: z.string().max(10).default(''),
         target: z.string().max(120).default(''),
         refs: ids.default([]),
@@ -262,15 +288,20 @@ export async function review(m, body, publish, actor = m.host) {
   const roster = directory.map((p) => p.id)
   const disabled = new Set(directory.filter((u) => u.disabled).map((u) => u.id))
   const drafts = []
-  const rowIds = new Set(m.rows.map((r) => r.id))
+  const rows = new Map(m.rows.map((r) => [r.id, r]))
+  const evidence = publish && speakerEvidence(m)
   for (const item of items) {
     check(
-      item.refs.every((ref) => rowIds.has(ref)),
+      item.refs.every((ref) => rows.has(ref)),
       '引用的原文不存在',
     )
     item.refs = [...new Set(item.refs)]
     const before = m.items.find((i) => i.id === item.id)
     check(!before || before.kind === item.kind, '不能更改已有条目的类型')
+    const confirmed = item.kind === 'task' && item.owner &&
+      (item.ownerConfirmed || item.owner !== before?.owner || before?.ownerConfirmed)
+    delete item.ownerConfirmed
+    if (confirmed) item.ownerConfirmed = true
     const manual = item.manual && (!before || before.manual)
     delete item.manual
     if (!item.refs.length && manual && item.kind !== 'decision') {
@@ -293,7 +324,7 @@ export async function review(m, body, publish, actor = m.host) {
     }
     if (item.kind !== 'task') Object.assign(item, { owner: '', due: '', target: '', collaborators: [] })
     check(!item.due || isDate(item.due), '日期格式错误')
-    check(!item.owner || roster.includes(item.owner), '请从目录选择负责人')
+    check(!item.owner || roster.includes(item.owner) || item.state !== 'include', '请从目录选择负责人，或暂缓此项')
     check(
       item.collaborators.every((x) => roster.includes(x)),
       '协作人不在目录中',
@@ -301,10 +332,22 @@ export async function review(m, body, publish, actor = m.host) {
     item.collaborators = [...new Set(item.collaborators.filter((uid) => uid !== item.owner))]
     item.candidates = old.filter((t) => similar(t.title, item.title)).map((t) => t.id)
     if (!publish || item.kind !== 'task' || item.state !== 'include') continue
+    check(
+      !item.refs.some((ref) => evidence.status(ref) === 'conflict'),
+      '任务「' + item.title + '」的原文发言归属存在冲突，请先核对发言人或暂缓此项',
+    )
+    if (item.refs.some((ref) => evidence.unresolvedShared(ref))) {
+      const last = m.rows.findLast((row) => item.refs.includes(row.id))
+      const named = last ? namedTaskOwner(item.title, last.text, directory, item.refs.flatMap(evidence.deviceTracks)) : ''
+      check(
+        item.owner && !disabled.has(item.owner) && (confirmed || named === item.owner),
+        '任务「' + item.title + '」引用未核实的共麦原文，请明确选择有效目录负责人，或暂缓此项',
+      )
+    }
     check(item.owner && item.due, '任务缺少负责人或截止日期，请补齐或暂缓')
     check(
       ![item.owner, ...item.collaborators].some((uid) => disabled.has(uid)),
-      '任务包含已停用成员，请更换人员',
+      '任务包含已停用成员，请更换人员或暂缓此项',
     )
     const t = old.find((t) => t.id === item.target)
     check(!item.target || (t && !targets.has(t.id)), '原任务已完结、重复或没有更新权限')
