@@ -99,7 +99,7 @@ export async function userTasks(uid) {
 export async function listDocuments(uid, { q, project_id, person }) {
   // A transcript match is a boolean, never a snippet from a private draft.
   const { rows } = await sql(
-    `SELECT (m.body-'context'-'guest'-'blocked') AS meta,
+    `SELECT (m.body-'context'-'guest'-'blocked'-'attendanceFacts') AS meta,
   CASE WHEN m.host_id=$1 THEN coalesce(d.content,p.content)
        WHEN m.status='published' THEN p.content END AS content,
   CASE WHEN $2::text<>'' AND (m.host_id=$1 OR m.status='published') THEN EXISTS(
@@ -120,6 +120,15 @@ export async function listDocuments(uid, { q, project_id, person }) {
     rows: [],
     matched,
   }))
+}
+export async function attendanceDocuments(uid) {
+  const { rows } = await sql(
+    `SELECT m.body, COALESCE((SELECT jsonb_agg(t.body ORDER BY t.ordinal) FROM tracks t WHERE t.meeting_id=m.id), '[]') AS media
+ FROM meeting_members mm JOIN meetings m ON m.id=mm.meeting_id
+ WHERE mm.user_id=$1 AND NOT mm.blocked AND (m.host_id=$1 OR m.status='published')`,
+    [uid],
+  )
+  return rows.map(({ body, media }) => ({ ...body, media }))
 }
 export async function save(kind, value) {
   return transaction(async () => {

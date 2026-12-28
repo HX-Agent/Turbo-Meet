@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react'
-import { Video, CalendarPlus, FileUp, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
+import { Video, CalendarPlus, FileUp, ChevronLeft, ChevronRight, Plus, BarChart3 } from 'lucide-react'
 import { api, day, time, go, MeetingRow, TaskRow, Empty, useApp, stateNames, overdue } from './common'
 function Wave() {
   return (
@@ -240,10 +240,10 @@ export function Dashboard() {
 }
 import { IssuePanel } from './Issues'
 import ProjectReports from './ProjectReports'
+import MonthlyStats from './MonthlyStats'
 import { ChartNoAxesCombined } from 'lucide-react'
-export function Library({ project = '', search = '' }) {
+export function Library({ project = '', search = '', base, view }) {
   const { meetings, users, setPanel } = useApp()
-  const [reports, showReports] = useState(false)
   const [q, setQ] = useState(search),
     [filter, setFilter] = useState({ project_id: project, person: '', from: '', to: '' }),
     [status, setStatus] = useState(''),
@@ -292,7 +292,20 @@ export function Library({ project = '', search = '' }) {
     setQ('')
     setFound(null)
   }
-  if (project && reports) return <ProjectReports project={project} back={() => showReports(false)} />
+  if (project && view === 'reports') {
+    return (
+      <ProjectReports project={project} back={() => go(base)} monthly={() => go(base + '/monthly-reports')} />
+    )
+  }
+  if (view === 'monthly' || view === 'monthly-reports') {
+    return (
+      <MonthlyStats
+        project={project}
+        route={base + '/' + view}
+        back={() => go(view === 'monthly-reports' ? base + '/reports' : base)}
+      />
+    )
+  }
   return (
     <section className="card">
       <div className="row reportLibraryTitle">
@@ -303,8 +316,12 @@ export function Library({ project = '', search = '' }) {
           </small>
         </h2>
         <div className="inline">
+          <button onClick={() => go(base + '/monthly')}>
+            <BarChart3 />
+            月度投入统计
+          </button>
           {project && (
-            <button onClick={() => showReports(true)}>
+            <button onClick={() => go(base + '/reports')}>
               <ChartNoAxesCombined />
               项目报告
             </button>

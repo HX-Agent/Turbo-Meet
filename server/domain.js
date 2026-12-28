@@ -101,7 +101,20 @@ export async function listFor(uid, query = {}) {
       (to && day(m.start) > to)
     )
       continue
-    const { rows, items, summary, media, guest, blocked, context, matched, cohosts, reviewer, ...meta } = m
+    const {
+      rows,
+      items,
+      summary,
+      media,
+      guest,
+      blocked,
+      context,
+      matched,
+      cohosts,
+      reviewer,
+      attendanceFacts,
+      ...meta
+    } = m
     const show = m.host === uid || m.status === 'published'
     if (
       q &&
@@ -142,10 +155,11 @@ export async function listFor(uid, query = {}) {
   return out.sort((a, b) => b.start - a.start)
 }
 export async function detail(m, uid, agent = false) {
-  const { guest, blocked, context, cohosts, reviewer, ...dto } = m
+  const { guest, blocked, context, cohosts, reviewer, attendanceFacts, ...dto } = m
   if (m.host === uid)
     return {
       ...dto,
+      ...(agent ? {} : { attendanceFacts }),
       guestExpiry: guest?.expires,
       context,
       audit: await meetingHistory('audit', m.id),

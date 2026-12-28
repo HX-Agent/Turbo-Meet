@@ -123,6 +123,9 @@ export async function listDocuments(uid, query) {
   if (!pg) return all('meeting')
   return pg.listDocuments(uid, query)
 }
+export async function attendanceDocuments(uid) {
+  return pg ? pg.attendanceDocuments(uid) : all('meeting')
+}
 export async function meetingHistory(kind, mid) {
   if (!['audit', 'version'].includes(kind)) throw Error('未知记录类型')
   if (!pg) return all(kind).filter((x) => x.mid === mid)
