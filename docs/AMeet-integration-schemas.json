@@ -463,5 +463,456 @@
       "projectId"
     ],
     "additionalProperties": false
+  },
+  "identityMappingV1": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "schemaVersion": {
+        "type": "string",
+        "const": "1.0"
+      },
+      "requestId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 160,
+        "pattern": "^[^\\p{C}]+$"
+      },
+      "idempotencyKey": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 160,
+        "pattern": "^[^\\p{C}]+$"
+      },
+      "tenantId": {
+        "type": "string",
+        "pattern": "^[\\p{L}\\p{N}_.-]{1,48}$"
+      },
+      "source": {
+        "type": "string",
+        "pattern": "^[\\p{L}\\p{N}_.-]{1,48}$"
+      },
+      "externalSubject": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 160,
+        "pattern": "^[^\\p{C}]+$"
+      },
+      "internalUid": {
+        "type": "string",
+        "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+      },
+      "departmentId": {
+        "anyOf": [
+          {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "pattern": "^[^\\p{C}]+$"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "enabled": {
+        "default": true,
+        "type": "boolean"
+      },
+      "revision": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991
+      },
+      "expiresAt": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991
+      },
+      "occurredAt": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": [
+      "schemaVersion",
+      "requestId",
+      "idempotencyKey",
+      "tenantId",
+      "source",
+      "externalSubject",
+      "internalUid",
+      "revision",
+      "occurredAt"
+    ],
+    "additionalProperties": false
+  },
+  "taskExchangeV1": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "schemaVersion": {
+        "type": "string",
+        "const": "1.0"
+      },
+      "eventId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 160,
+        "pattern": "^[^\\p{C}]+$"
+      },
+      "requestId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 160,
+        "pattern": "^[^\\p{C}]+$"
+      },
+      "idempotencyKey": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 160,
+        "pattern": "^[^\\p{C}]+$"
+      },
+      "tenantId": {
+        "type": "string",
+        "pattern": "^[\\p{L}\\p{N}_.-]{1,48}$"
+      },
+      "source": {
+        "type": "string",
+        "pattern": "^[\\p{L}\\p{N}_.-]{1,48}$"
+      },
+      "action": {
+        "type": "string",
+        "enum": [
+          "create",
+          "update",
+          "cancel"
+        ]
+      },
+      "taskId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "externalId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 160,
+        "pattern": "^[^\\p{C}]+$"
+      },
+      "meetingId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "projectId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "revision": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991
+      },
+      "actorUid": {
+        "type": "string",
+        "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+      },
+      "occurredAt": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991
+      },
+      "payload": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "pattern": "^[^\\p{C}]+$"
+          },
+          "owner": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+          },
+          "due": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "collaborators": {
+            "default": [],
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9_-]{1,64}$"
+            }
+          },
+          "status": {
+            "default": "pending",
+            "type": "string",
+            "enum": [
+              "pending",
+              "doing",
+              "blocked",
+              "done",
+              "delay",
+              "wrong",
+              "cancelled"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 600,
+            "pattern": "^[^\\p{C}]+$"
+          }
+        },
+        "required": [
+          "title",
+          "owner",
+          "due"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "required": [
+      "schemaVersion",
+      "eventId",
+      "requestId",
+      "idempotencyKey",
+      "tenantId",
+      "source",
+      "action",
+      "taskId",
+      "meetingId",
+      "projectId",
+      "revision",
+      "actorUid",
+      "occurredAt",
+      "payload"
+    ],
+    "additionalProperties": false
+  },
+  "taskExchangeReceiptV1": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "schemaVersion": {
+        "type": "string",
+        "const": "1.0"
+      },
+      "receiptId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 160,
+        "pattern": "^[^\\p{C}]+$"
+      },
+      "requestId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 160,
+        "pattern": "^[^\\p{C}]+$"
+      },
+      "idempotencyKey": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 160,
+        "pattern": "^[^\\p{C}]+$"
+      },
+      "tenantId": {
+        "type": "string",
+        "pattern": "^[\\p{L}\\p{N}_.-]{1,48}$"
+      },
+      "source": {
+        "type": "string",
+        "pattern": "^[\\p{L}\\p{N}_.-]{1,48}$"
+      },
+      "taskId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "externalId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 160,
+        "pattern": "^[^\\p{C}]+$"
+      },
+      "revision": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "doing",
+          "blocked",
+          "done",
+          "delay",
+          "wrong",
+          "cancelled"
+        ]
+      },
+      "outcome": {
+        "type": "string",
+        "enum": [
+          "accepted",
+          "duplicate",
+          "rejected",
+          "conflict",
+          "timeout",
+          "failed"
+        ]
+      },
+      "due": {
+        "type": "string",
+        "format": "date",
+        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+      },
+      "note": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 600,
+        "pattern": "^[^\\p{C}]+$"
+      },
+      "url": {
+        "type": "string",
+        "maxLength": 2048
+      },
+      "actorSubject": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 160,
+        "pattern": "^[^\\p{C}]+$"
+      },
+      "occurredAt": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": [
+      "schemaVersion",
+      "receiptId",
+      "requestId",
+      "idempotencyKey",
+      "tenantId",
+      "source",
+      "taskId",
+      "externalId",
+      "revision",
+      "status",
+      "outcome",
+      "occurredAt"
+    ],
+    "additionalProperties": false
+  },
+  "exchangeErrorV1": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "schemaVersion": {
+        "type": "string",
+        "const": "1.0"
+      },
+      "requestId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 160,
+        "pattern": "^[^\\p{C}]+$"
+      },
+      "idempotencyKey": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 160,
+        "pattern": "^[^\\p{C}]+$"
+      },
+      "tenantId": {
+        "type": "string",
+        "pattern": "^[\\p{L}\\p{N}_.-]{1,48}$"
+      },
+      "source": {
+        "type": "string",
+        "pattern": "^[\\p{L}\\p{N}_.-]{1,48}$"
+      },
+      "revision": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "code": {
+        "type": "string",
+        "enum": [
+          "UNAUTHORIZED",
+          "FORBIDDEN",
+          "TENANT_MISMATCH",
+          "REVOKED",
+          "DISABLED_ACCOUNT",
+          "VERSION_CONFLICT",
+          "IDEMPOTENCY_CONFLICT",
+          "VALIDATION_ERROR",
+          "NOT_FOUND",
+          "TIMEOUT",
+          "ADAPTER_DISABLED",
+          "TRANSCRIPT_FORBIDDEN"
+        ]
+      },
+      "message": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 400,
+        "pattern": "^[^\\p{C}]+$"
+      },
+      "retryable": {
+        "type": "boolean"
+      },
+      "details": {
+        "default": [],
+        "maxItems": 50,
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "issue": {
+              "type": "string",
+              "maxLength": 300
+            }
+          },
+          "required": [
+            "path",
+            "issue"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "occurredAt": {
+        "type": "integer",
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991
+      }
+    },
+    "required": [
+      "schemaVersion",
+      "requestId",
+      "tenantId",
+      "source",
+      "revision",
+      "code",
+      "message",
+      "retryable",
+      "occurredAt"
+    ],
+    "additionalProperties": false
   }
 }

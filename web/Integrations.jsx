@@ -11,6 +11,14 @@ const labels = {
   messages: '会议与任务通知',
   reports: '报告推送',
 }
+const sandboxScenarios = [
+  ['happy_path', '标准联调（身份→任务→回执）'],
+  ['duplicate', '模拟重复事件（幂等重放）'],
+  ['unauthorized', '模拟越权拒绝'],
+  ['timeout', '模拟超时降级'],
+  ['failed', '模拟失败返回'],
+  ['transcript_probe', '模拟索取原文拦截'],
+]
 const describe = (u) =>
   !u
     ? '新增账号'
@@ -26,9 +34,41 @@ export default function Integrations() {
     [business, setBusiness] = useState('')
   const [batch, load] = useState(),
     [preview, view] = useState()
+  const [sandboxOpen, setSandboxOpen] = useState(false),
+    [sandbox, setSandbox] = useState(null),
+    [lastRun, setLastRun] = useState(null)
   function clear() {
     view(null)
     load(null)
+  }
+  function loadSandbox() {
+    return run(async () => {
+      setSandbox(await api('integrations/sandbox'))
+      setSandboxOpen(true)
+    })
+  }
+  function toggleSandbox() {
+    if (!sandbox) return
+    run(async () => {
+      const next = await api('integrations/sandbox/config', { enabled: !sandbox.enabled })
+      setSandbox({ ...sandbox, ...next })
+      toast(next.enabled ? '本地联调适配器已启用' : '本地联调适配器已停用，本地会议与任务不受影响')
+    })
+  }
+  function resetSandbox() {
+    run(async () => {
+      const next = await api('integrations/sandbox/config', { reset: true })
+      setSandbox({ ...sandbox, ...next })
+      setLastRun(null)
+      toast('本地联调夹具已重置')
+    })
+  }
+  function triggerScenario(scenario) {
+    run(async () => {
+      const res = await api('integrations/sandbox/simulate', { scenario })
+      setSandbox({ ...(sandbox || {}), ...res.state })
+      setLastRun(res)
+    })
   }
   function reset(value) {
     set(value)
@@ -208,6 +248,58 @@ export default function Integrations() {
               )}
             </>
           )}
+          <div className="sandboxBlock">
+            <button
+              className="text"
+              disabled={busy}
+              aria-expanded={sandboxOpen}
+              onClick={() => (sandboxOpen ? setSandboxOpen(false) : loadSandbox())}
+            >
+              本地契约联调模拟器（F-406） {sandboxOpen ? '−' : '＋'}
+            </button>
+            {sandboxOpen && sandbox && (
+              <div className="sandboxBody">
+                <div className="hint">
+                  默认本地安全模式（不向真实外部平台发送数据）。租户 {sandbox.tenantId} · 来源 {sandbox.source} ·
+                  状态：{sandbox.enabled ? '已启用' : '已停用'}
+                </div>
+                <div className="inline">
+                  <button disabled={busy} onClick={toggleSandbox}>
+                    {sandbox.enabled ? '停用本地适配器' : '启用本地适配器'}
+                  </button>
+                  <button disabled={busy} onClick={resetSandbox}>
+                    重置联调记录
+                  </button>
+                </div>
+                <div className="sandboxActions">
+                  {sandboxScenarios.map(([key, label]) => (
+                    <button key={key} disabled={busy} onClick={() => triggerScenario(key)}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {lastRun && (
+                  <small>
+                    最近演练：{lastRun.scenario} · 共 {lastRun.steps.length} 步 ·{' '}
+                    {lastRun.steps.map((s) => (s.ok ? s.event.outcome : s.error.code)).join(' → ')}
+                  </small>
+                )}
+                {!!sandbox.events?.length && (
+                  <div className="directoryRows">
+                    {sandbox.events.slice(0, 12).map((ev) => (
+                      <p key={ev.id}>
+                        <b>{ev.kind}</b> · {ev.outcome}
+                        {ev.code ? ' (' + ev.code + ')' : ''} · req:{ev.requestId}
+                        {ev.idempotencyKey ? ' · idem:' + ev.idempotencyKey : ''}
+                        <br />
+                        {ev.summary}
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </>
       )}
     </section>

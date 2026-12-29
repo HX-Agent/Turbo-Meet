@@ -10,7 +10,8 @@ Turbo Meet uses incremental TypeScript migration. The goal is stronger contracts
 - `server/agent.ts` types the meeting Agent context and model interaction boundary.
 - `server/cloud-audio.ts` validates cloud transcription responses.
 - `server/diarization.ts` types the optional local speaker-diarization adapter.
-- `server/integration-contracts.ts` defines directory, message, business-reference, and task-port schemas.
+- `server/integration-contracts.ts` defines directory, message, business-reference, task-port, and F-406 versioned v1 exchange schemas.
+- `server/integration-sandbox.ts` provides local-only identity/task adapters and receipt simulation fixtures for F-406.
 - `server/task-port.ts` types the external task-system protocol and delivery records.
 - `server/config.ts` types the runtime configuration and validates task-system settings.
 - `server/integrations.ts` types directory synchronization, verified identities, messages, and business references.

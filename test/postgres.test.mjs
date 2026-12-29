@@ -140,6 +140,46 @@ test('PostgreSQL · 迁移、事务回滚、会议子表、并发版本和任务
   assert.equal(documents.length, 1)
   assert.equal(documents[0].summary, '第一次更新')
   assert.equal(documents[0].matched, true)
+
+  // F-406: Integration sandbox metadata JSONB roundtrip and TRANSCRIPT_FORBIDDEN audit_log persistence
+  const sandbox = await import('../server/integration-sandbox.ts')
+  await sandbox.configureSandbox('pg-u1', { reset: true, allowedProjects: ['pg-project'] })
+  const fx = sandbox.fixedIntegrationFixtures()
+  const pgBind = await sandbox.bindLocalIdentity('pg-u1', {
+    ...fx.identityBind,
+    internalUid: 'pg-u2',
+    requestId: 'req-pg-bind-1',
+    idempotencyKey: 'idem-pg-bind-1',
+  })
+  assert.equal(pgBind.ok, true)
+  const pgDispatch = await sandbox.dispatchLocalTask('pg-u1', {
+    ...fx.taskCreate,
+    taskId: 'pg-ext-task-1',
+    meetingId: meeting.id,
+    projectId: 'pg-project',
+    actorUid: 'pg-u1',
+    requestId: 'req-pg-task-1',
+    idempotencyKey: 'idem-pg-task-1',
+    payload: { ...fx.taskCreate.payload, owner: 'pg-u2', collaborators: ['pg-u1'] },
+  })
+  assert.equal(pgDispatch.ok, true)
+  const pgProbe = await sandbox.queryLocalResource('pg-u1', {
+    tenantId: fx.tenantId,
+    source: fx.source,
+    requestId: 'req-pg-probe-1',
+    resourceKind: 'transcript',
+    resourceId: meeting.id,
+  })
+  assert.equal(pgProbe.ok, false)
+  assert.equal(pgProbe.error.code, 'TRANSCRIPT_FORBIDDEN')
+  const pgSandboxState = await sandbox.readSandboxState()
+  assert.equal(Object.keys(pgSandboxState.identities).length, 1)
+  assert.equal(Object.keys(pgSandboxState.tasks).length, 1)
+  const pgAudit = await db
+    .prepare("SELECT body FROM audit_log WHERE body->>'action'='拦截外部越权索取原文' ORDER BY seq DESC LIMIT 1")
+    .get()
+  assert.ok(pgAudit)
+  assert.match(pgAudit.body.details, /req-pg-probe-1/)
 })
 
 after(async () => {
