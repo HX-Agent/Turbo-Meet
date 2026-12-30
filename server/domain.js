@@ -23,6 +23,7 @@ import {
 import { cfg } from './config.ts'
 import { pinModels } from './models.ts'
 import { isDate, day, similar, parseText, rules, plus } from './extract.ts'
+import { listFollowups, syncFollowups } from './followups.js'
 import {
   buildStructuredSummary,
   emptyStructuredSummary,
@@ -79,6 +80,7 @@ export async function create(input, host) {
     rev: 0,
     items: [],
     summary: '',
+    followups: [],
     structuredSummary: emptyStructuredSummary(),
     rows: [],
     media: [],
@@ -150,6 +152,8 @@ export async function listFor(uid, query = {}) {
 }
 export async function detail(m, uid, agent = false) {
   const { guest, blocked, context, cohosts, reviewer, ...dto } = m
+  if (['scheduled', 'live', 'review'].includes(m.status))
+    dto.pendingFollowups = await listFollowups(m.project_id, uid, m.id)
   dto.structuredSummary =
     m.structuredSummary || buildStructuredSummary(m.summary || '', m.items || [], m.rev || 0, m.updated || 0, m.engine || '历史记录')
   if (m.host === uid)
@@ -209,6 +213,7 @@ export async function resolveItem(m, input) {
   history.push({ ...event, action: reopen ? 'reopen' : 'close' })
   if (reopen) delete item.resolution
   else item.resolution = event
+  await syncFollowups(m, m.host, m.rev + 1)
   await audit(m.id, m.host, reopen ? '重新跟踪事项' : '关闭复盘事项', item.title)
   return await update(m)
 }
@@ -372,6 +377,7 @@ export async function review(m, body, publish, actor = m.host) {
   if (publish) {
     m.status = 'published'
     m.published = now()
+    await syncFollowups(m, actor, m.rev + 1)
     for (const [i, old] of drafts) {
       const t = {
         ...old,

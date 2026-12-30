@@ -142,6 +142,31 @@ test('PostgreSQL · 迁移、事务回滚、会议子表、并发版本和任务
   assert.equal(documents[0].matched, true)
 })
 
+test('PostgreSQL · F-402 待确认事项稳定保存和读取', { skip: !enabled }, async () => {
+  const { db, get, put, all } = dbModule
+  const record = {
+    id: 'followup:pg-m1:pg-question',
+    kind: 'followup',
+    project_id: 'pg-project',
+    source: { mid: 'pg-m1', item: 'pg-question', revision: 2 },
+    title: '供应商接口是否需要继续研究',
+    reason: '缺少联调结果',
+    refs: ['pg-segment'],
+    suggestedOwner: '',
+    status: 'pending',
+    created: Date.now(),
+    updated: Date.now(),
+    history: [{ action: 'created' }],
+    carried: [],
+  }
+  await put('followup', record)
+  const loaded = await get('followup', record.id)
+  assert.deepEqual(loaded.source, record.source)
+  assert.equal(loaded.status, 'pending')
+  assert.equal((await all('followup')).some((item) => item.id === record.id), true)
+  assert.equal(Number((await db.prepare('SELECT count(*) AS n FROM followups WHERE id=?').get(record.id)).n), 1)
+})
+
 after(async () => {
   if (dbModule?.db) await dbModule.db.close()
   if (owner) await owner.end()

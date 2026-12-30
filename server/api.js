@@ -8,6 +8,7 @@ import { configuration, saveSources, importDirectory } from './integrations.ts'
 import { connected, destination, externalTask } from './task-port.ts'
 import { readReport, saveReport, subscribe, changeCategory } from './reports.js'
 import { issueView, changeIssue } from './issues.js'
+import { listFollowups, carryFollowup, convertFollowup } from './followups.js'
 import { attendance, sampleAttendance, receiveAttendance } from './attendance.js'
 import multer from 'multer'
 import fs from 'node:fs'
@@ -532,6 +533,21 @@ api.get('/issues', async (req, res) => {
 api.post('/issues', async (req, res) => {
   webOnly(req)
   res.json(await changeIssue(req.body?.project, req.uid, req.body))
+})
+api.get('/followups', async (req, res) => {
+  webOnly(req)
+  const { project, mid } = z
+    .object({ project: z.string().trim().min(1).max(120), mid: z.string().max(120).optional() })
+    .parse(req.query)
+  res.json(await listFollowups(project, req.uid, mid))
+})
+api.post(root + '/followups/carry', async (req, res) => {
+  webOnly(req)
+  res.json(await carryFollowup(req.params.mid, req.uid, req.body))
+})
+api.post(root + '/followups/:id/convert', async (req, res) => {
+  webOnly(req)
+  res.json(await convertFollowup(req.params.mid, req.uid, req.params.id, req.body))
 })
 api.get('/tasks', async (req, res) => res.json(await taskViews(req.uid)))
 api.post('/tasks/:id', async (req, res) => {
