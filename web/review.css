@@ -223,3 +223,37 @@
   margin: 6px 0 0;
   padding-left: 18px;
 }
+.publishPreview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.previewGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+}
+.previewRow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+.taskSuggestionRow {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.inlineReasonBox {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+.inlineReasonBox input {
+  flex: 1 1 220px;
+}

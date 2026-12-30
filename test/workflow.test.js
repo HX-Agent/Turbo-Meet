@@ -282,7 +282,16 @@ test('跨会跟踪 · 三场会议、成员交集、候选提示、任务更新�
   await write({ ...replace, action: 'undo', event: version }, member, 409)
   await write({ action: 'unlink', link: next.link }, member)
   const task = all('task').find((t) => t.mid === b.id)
-  await makeRecord('李工后天提交试验排产计划。', ['u1'], u, project, (d) => (d.items[0].target = task.id))
+  const correctionMeeting = await makeRecord(
+    '李工后天提交试验排产计划。',
+    ['u1'],
+    u,
+    project,
+    (d) => (d.items[0].target = task.id),
+  )
+  const correction = all('task_proposal').find((p) => p.meetingId === correctionMeeting.id)
+  assert.ok(correction)
+  await host('task-changes/' + correction.id + '/approve', {})
   const taskAnswer = await host('meetings/' + a.id + '/agent/ask', { question: '历史任务' })
   assert.match(taskAnswer.text, /待接收/)
   const [updated] = await view()
@@ -308,6 +317,9 @@ test('跨会跟踪 · 三场会议、成员交集、候选提示、任务更新�
   const priorMeeting = get('meeting', b.id)
   priorMeeting.blocked.push('u5')
   await put('meeting', priorMeeting)
+  const laterCorrection = all('task_proposal').find((p) => p.meetingId === d.id)
+  assert.ok(laterCorrection)
+  await host('task-changes/' + laterCorrection.id + '/approve', {})
   const dto = (await request('tasks', undefined, other)).find((t) => t.mid === d.id)
   assert.equal(dto.origin, undefined)
   assert.ok(dto.revision > dto.history.length)
@@ -622,6 +634,9 @@ test('创建幂等、成员权限、访客、草稿隔离、确认、更新原�
   await host('meetings/' + mid2 + '/publish', next, 400)
   next.items[0].target = t.id
   await host('meetings/' + mid2 + '/publish', next)
+  const correction = all('task_proposal').find((p) => p.meetingId === mid2)
+  assert.ok(correction)
+  await host('task-changes/' + correction.id + '/approve', {})
   assert.equal(all('task').filter((x) => x.project_id === 'P100').length, 1)
   assert.equal(get('task', t.id).history.length, 4)
   await request('tasks/' + t.id, { status: 'done', note: '已送达' }, member)

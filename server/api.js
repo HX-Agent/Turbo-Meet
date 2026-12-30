@@ -8,7 +8,6 @@ import { configuration, saveSources, importDirectory } from './integrations.ts'
 import { connected, destination, externalTask } from './task-port.ts'
 import { readReport, saveReport, subscribe, changeCategory } from './reports.js'
 import { issueView, changeIssue } from './issues.js'
-import { listFollowups, carryFollowup, convertFollowup } from './followups.js'
 import { attendance, sampleAttendance, receiveAttendance } from './attendance.js'
 import multer from 'multer'
 import fs from 'node:fs'
@@ -54,17 +53,18 @@ import {
   listFor,
   review,
   taskChange,
+  taskProposals,
+  taskDeliveries,
+  decideTaskProposal,
+  reopenTaskProposal,
+  retryTaskDelivery,
+  retryTaskDeliveries,
+  previewPublish,
   setProcessing,
   resolveItem,
 } from './domain.js'
+import { taskProposalDecisionSchema } from './task-changes.ts'
 import { parseText } from './extract.ts'
-import {
-  currentSpeakerReview,
-  applySpeakerReview,
-  previewSpeakerReview,
-  presentSpeakerView,
-  summarizeSpeakerAttendance,
-} from './speaker-review.ts'
 import { ask, observe, preview, refreshPreview, stopAgent } from './agent.ts'
 import * as live from './live.js'
 import { convert } from './audio.ts'
@@ -177,7 +177,7 @@ app.get('/readyz', async (req, res) => {
     status.asr = options.localASR || !!options.asr
     status.migrated =
       !cfg.serverMode ||
-      !!(await db.prepare("SELECT 1 FROM schema_migrations WHERE name='005_model_calls.sql'").get())
+      !!(await db.prepare("SELECT 1 FROM schema_migrations WHERE name='007_task_delivery.sql'").get())
   } catch {}
   try {
     await live.service().listRooms()
@@ -460,6 +460,9 @@ async function taskViews(uid, tasks) {
           readable.add(mid)
       }
   }
+  const allProposals = await taskProposals(uid, 'pending')
+  const pendingByTask = new Map()
+  for (const p of allProposals) pendingByTask.set(p.taskId, (pendingByTask.get(p.taskId) || 0) + 1)
   return list.map((t) => {
     const allowed = (mid) => mid === t.mid || readable.has(mid)
     let source = t.origin?.mid || t.history.find((e) => e.mid)?.mid || t.mid
@@ -475,6 +478,7 @@ async function taskViews(uid, tasks) {
       url: connected(cfg, t) ? t.url : undefined,
       history,
       revision: t.history.length,
+      pendingProposals: pendingByTask.get(t.id) || 0,
       origin: allowed(t.origin?.mid) ? t.origin : undefined,
     }
   })
@@ -482,17 +486,19 @@ async function taskViews(uid, tasks) {
 api.get('/workspace', async (req, res) => {
   const uid = req.uid
   const models = await modelOptions()
-  const [users, meetings, tasks, notices] = await Promise.all([
+  const [users, meetings, tasks, notices, taskChanges] = await Promise.all([
     people(),
     listFor(uid),
     taskViews(uid),
     notifications(uid),
+    taskProposals(uid, 'pending'),
   ])
   res.json({
     uid,
     users,
     meetings,
     tasks,
+    taskChanges,
     notices,
     config: {
       demo: cfg.demo,
@@ -541,22 +547,45 @@ api.post('/issues', async (req, res) => {
   webOnly(req)
   res.json(await changeIssue(req.body?.project, req.uid, req.body))
 })
-api.get('/followups', async (req, res) => {
-  webOnly(req)
-  const { project, mid } = z
-    .object({ project: z.string().trim().min(1).max(120), mid: z.string().max(120).optional() })
-    .parse(req.query)
-  res.json(await listFollowups(project, req.uid, mid))
-})
-api.post(root + '/followups/carry', async (req, res) => {
-  webOnly(req)
-  res.json(await carryFollowup(req.params.mid, req.uid, req.body))
-})
-api.post(root + '/followups/:id/convert', async (req, res) => {
-  webOnly(req)
-  res.json(await convertFollowup(req.params.mid, req.uid, req.params.id, req.body))
-})
 api.get('/tasks', async (req, res) => res.json(await taskViews(req.uid)))
+api.get('/tasks/:id', async (req, res) => {
+  const visible = (await taskViews(req.uid)).find((t) => t.id === req.params.id)
+  check(visible, '任务不存在或无权查看', 404)
+  const [proposals, deliveries] = await Promise.all([
+    taskProposals(req.uid, '', visible.id),
+    taskDeliveries(req.uid, visible.id),
+  ])
+  res.json({ ...visible, proposals, deliveries })
+})
+api.post('/tasks/:id/retry-deliveries', async (req, res) => {
+  webOnly(req)
+  res.json(await atomic(() => retryTaskDeliveries(req.params.id, req.uid)))
+})
+api.get('/task-changes', async (req, res) => {
+  webOnly(req)
+  const status = z.string().max(100).optional().parse(req.query.status)
+  const taskId = z.string().max(120).optional().parse(req.query.taskId)
+  res.json(await taskProposals(req.uid, status || '', taskId || ''))
+})
+api.post('/task-changes/:id/approve', async (req, res) => {
+  webOnly(req)
+  const { reason } = taskProposalDecisionSchema.parse(req.body || {})
+  res.json(await atomic(() => decideTaskProposal(req.params.id, req.uid, true, reason)))
+})
+api.post('/task-changes/:id/reject', async (req, res) => {
+  webOnly(req)
+  const { reason } = taskProposalDecisionSchema.parse(req.body || {})
+  res.json(await atomic(() => decideTaskProposal(req.params.id, req.uid, false, reason)))
+})
+api.post('/task-changes/:id/reopen', async (req, res) => {
+  webOnly(req)
+  const { reason } = taskProposalDecisionSchema.parse(req.body || {})
+  res.json(await atomic(() => reopenTaskProposal(req.params.id, req.uid, reason)))
+})
+api.post('/task-deliveries/:id/retry', async (req, res) => {
+  webOnly(req)
+  res.json(await atomic(() => retryTaskDelivery(req.params.id, req.uid)))
+})
 api.post('/tasks/:id', async (req, res) => {
   webOnly(req)
   res.json(
@@ -632,52 +661,6 @@ api.get(root, async (req, res) => {
     dto.versions = await meetingHistory('version', m.id)
   }
   res.json(dto)
-})
-async function speakerReviewMeeting(req, editing = false) {
-  webOnly(req)
-  const m = await read(req)
-  check(
-    !/^(guest-|rec-)/.test(req.uid) &&
-      !m.blocked?.includes(req.uid) &&
-      (m.host === req.uid || canReview(m, req.uid)),
-    '无权访问或会议不存在',
-    404,
-  )
-  if (editing) check(m.status === 'review' && !m.purged, '当前会议不可核对发言人', 409)
-  return m
-}
-function speakerReviewDetail(m, users) {
-  return {
-    rev: m.rev,
-    review: currentSpeakerReview(m),
-    speakerView: presentSpeakerView(m, users),
-    speakerAttendance: summarizeSpeakerAttendance(m),
-  }
-}
-api.get(root + '/speaker-review', async (req, res) => {
-  const m = await speakerReviewMeeting(req)
-  res.json(speakerReviewDetail(m, await people()))
-})
-api.post(root + '/speaker-review/preview', async (req, res) => {
-  const m = await speakerReviewMeeting(req, true)
-  res.json(await previewSpeakerReview(m, req.body, await people()))
-})
-api.post(root + '/speaker-review', async (req, res) => {
-  const result = await atomic(async () => {
-    const m = await speakerReviewMeeting(req, true)
-    check(!locks.has(m.id), '会议正在变更，请稍后重试', 409)
-    const users = await people()
-    await applySpeakerReview(m, req.body, req.uid, users)
-    await update(m)
-    await audit(
-      m.id,
-      req.uid,
-      '核对共麦发言人',
-      '共用音轨 ' + (m.speakerReview?.sharedTrackIds?.length || 0) + ' 条',
-    )
-    return speakerReviewDetail(m, users)
-  })
-  res.json(result)
 })
 api.get(root + '/preview', async (req, res) => {
   webOnly(req)
@@ -1068,9 +1051,7 @@ async function webOnlyCheck(req, res, next) {
 api.get(root + '/audio/:track', async (req, res) => {
   const m = await read(req)
   check(
-    !/^(guest-|rec-)/.test(req.uid) &&
-      !m.blocked?.includes(req.uid) &&
-      (req.uid === m.host || m.status === 'published' || (!req.agent && canReview(m, req.uid))) &&
+    (req.uid === m.host || m.status === 'published' || (!req.agent && canReview(m, req.uid))) &&
       m.media.some((t) => t.id === req.params.track),
     '无法回放',
     404,
@@ -1101,7 +1082,6 @@ api.post(root + '/retry', async (req, res) => {
       rev: m.rev,
       items: m.items,
       summary: m.summary,
-      structuredSummary: m.structuredSummary,
       time: now(),
       by: req.uid,
     })
@@ -1127,28 +1107,50 @@ api.post(root + '/retry-job', async (req, res) => {
     .run(now(), m.id, req.body.id)
   res.json({})
 })
+api.post(root + '/publish-preview', async (req, res) => {
+  webOnly(req)
+  const m = await read(req)
+  check(m.host === req.uid || chair(m) === req.uid, '无权访问或会议不存在', 404)
+  check(m.status === 'review', '会议已经发布或正在重新整理', 409)
+  check(canReview(m, req.uid), '审核权限已失效', 403)
+  res.json(await previewPublish(m, req.body || {}))
+})
 for (const route of ['draft', 'publish'])
   api.post(root + '/' + route, async (req, res) => {
     webOnly(req)
-    const key = req.get('Idempotency-Key')
+    const key = route === 'publish' ? req.get('Idempotency-Key') : null
     check(!key || key.length <= 200, '请求编号过长')
-    const rev = await atomic(async () => {
+    const out = await atomic(async () => {
       const m = await read(req)
       check(m.host === req.uid || chair(m) === req.uid, '无权访问或会议不存在', 404)
-      const requestId = key && hash(req.uid + '|' + m.id + '|' + route + '|' + key)
-      const bodyHash = hash(JSON.stringify(req.body))
-      const prior = requestId && (await get('request', requestId))
-      if (prior) {
-        check(prior.body === bodyHash, '请求编号已用于不同参数', 409)
-        return prior.response.rev
+      const requestKey = key ? hash('publish|' + req.uid + '|' + m.id + '|' + key) : null
+      const payloadHash = requestKey
+        ? hash(
+            JSON.stringify({
+              rev: req.body?.rev,
+              summary: req.body?.summary,
+              structuredSummary: req.body?.structuredSummary,
+              items: req.body?.items,
+              taskChanges: req.body?.taskChanges || [],
+              taskRoute: req.body?.taskRoute ?? null,
+            }),
+          )
+        : null
+      if (requestKey) {
+        const existing = await get('request', requestKey)
+        if (existing) {
+          check(existing.body === payloadHash, '请求编号已用于不同参数', 409)
+          return { ...(existing.result || { rev: m.rev }), idempotent: true }
+        }
       }
       check(m.status === 'review', '会议已经发布或正在重新整理', 409)
       check(canReview(m, req.uid), '审核权限已失效', 403)
       await review(m, req.body, route === 'publish', req.uid)
-      if (requestId) await put('request', { id: requestId, mid: m.id, body: bodyHash, response: { rev: m.rev } })
-      return m.rev
+      const result = { rev: m.rev }
+      if (requestKey) await put('request', { id: requestKey, mid: m.id, body: payloadHash, result })
+      return result
     })
-    res.json({ rev })
+    res.json(out)
   })
 api.use((req, res) => res.status(404).json({ error: '接口不存在' }))
 app.use(express.static('dist'))

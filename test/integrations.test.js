@@ -238,9 +238,12 @@ test('任务接口 · 本地旧任务保持本地，项目范围、切换连接�
     )
     await call('meetings/' + stale.id + '/publish', stale, 409)
     await call('tasks/' + local.id, { status: 'doing' })
-    const revised = await draft('试点', '陈工明天提交本地清单。')
+    const revised = await draft('试点', '陈工后天提交本地清单。')
     revised.items[0].target = local.id
-    assert.equal((await publish(revised)).delivery, undefined)
+    await publish(revised)
+    const correction = all('task_proposal').find((p) => p.meetingId === revised.id)
+    assert.ok(correction)
+    assert.equal(get('task', local.id).mid, local.mid)
     assert.equal((await publish(await draft('未开放', '陈工明天提交材料。'))).delivery, undefined)
     const task = await publish(await call('meetings/' + stale.id))
     cfg.taskConnection = 'tenant-b'

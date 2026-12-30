@@ -21,6 +21,8 @@ const tables = {
   request: 'requests',
   meta: 'metadata',
   followup: 'followups',
+  task_proposal: 'task_change_proposals',
+  task_delivery: 'task_deliveries',
 }
 function table(kind) {
   if (!Object.hasOwn(tables, kind)) throw Error('未知实体类型')
