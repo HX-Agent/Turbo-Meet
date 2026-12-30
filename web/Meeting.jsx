@@ -1038,7 +1038,6 @@ function Draft({ m, host, latest, lock, dirty }) {
                       (t) => t.owner === i.owner && t.due === i.due && t.id !== i.target,
                     )
                     const other = group.filter((t) => t.id !== i.id)
-                    const task = tasks.find((t) => t.id === i.task_id)
                     const evidence = i.refs.map((id) => speakerByRow.get(id)).filter(Boolean)
                     const disputed = evidence.some((s) => s.verificationStatus === 'conflict')
                     const shared = latest.speakerReview?.sharedTrackIds || []

@@ -94,6 +94,7 @@
 .followupCard input[type='date'] {
   width: auto;
   min-width: 135px;
+}
 .speakerReview > .row {
   flex-wrap: wrap;
   gap: 8px;
