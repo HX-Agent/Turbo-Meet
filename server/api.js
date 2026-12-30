@@ -93,6 +93,7 @@ import * as live from './live.js'
 import { convert } from './audio.ts'
 import {
   chair,
+  eligible,
   manages,
   canReview,
   permissions,
@@ -158,7 +159,9 @@ async function manager(req) {
 async function assistantMeeting(req) {
   const m = await read(req)
   check(
-    m.status === 'live' ? manages(m, req.uid) : m.host === req.uid || canReview(m, req.uid),
+    m.status === 'live'
+      ? manages(m, req.uid) || eligible(m, req.uid)
+      : m.host === req.uid || canReview(m, req.uid),
     '无权访问或会议不存在',
     404,
   )
@@ -752,7 +755,7 @@ api.get(root, async (req, res) => {
     dto.permissions = permissions(m, req.uid)
     if (dto.permissions.review) dto.taskRoute = destination(cfg, m.project_id)
     if (canSign(m, req.uid)) dto.permissions.sign = true
-    if (dto.permissions.manage) dto.preview = preview(m)
+    if (dto.permissions.manage || (m.status === 'live' && eligible(m, req.uid))) dto.preview = preview(m)
     if (dto.permissions.manage) dto.unavailable = m.blocked.filter((uid) => m.participants.includes(uid))
   }
   if (req.uid === m.host) {
@@ -810,7 +813,7 @@ api.post(root + '/speaker-review', async (req, res) => {
 })
 api.get(root + '/preview', async (req, res) => {
   webOnly(req)
-  const m = await manager(req)
+  const m = await assistantMeeting(req)
   check(m.status === 'live', '会议已结束', 409)
   res.json(preview(m) || { through: 0, pending: m.rows.length, revision: 0 })
 })

@@ -2,7 +2,7 @@ import { cloudSegment } from './cloud-audio.ts'
 import { pruneCalls, measured } from './models.ts'
 import { keepEffort, runReports } from './reports.js'
 import { createHmac } from 'node:crypto'
-import { signalManagers, chair, canReview } from './roles.js'
+import { signalRoom, chair, canReview } from './roles.js'
 import { cfg, media } from './config.ts'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -100,7 +100,7 @@ async function caption(m, payload) {
     await update(current, false, false)
     if (rows.length && current.status === 'live') {
       observe(current)
-      signalManagers(current)
+      signalRoom(current)
     }
   })
 }

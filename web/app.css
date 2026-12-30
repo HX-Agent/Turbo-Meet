@@ -1104,18 +1104,11 @@ details details {
   display: flex;
   flex: 1;
   min-height: 0;
+  position: relative;
 }
 .conference {
   flex: 1;
   min-width: 0;
-}
-.roomSide {
-  color: var(--ink);
-  background: white;
-  width: 316px;
-  overflow: auto;
-  padding: 20px;
-  z-index: 7;
 }
 .record {
   color: #ff908b;
@@ -1203,11 +1196,6 @@ details details {
   }
   .date {
     display: none;
-  }
-  .roomSide {
-    position: absolute;
-    right: 0;
-    height: 80dvh;
   }
   .top {
     height: 61px;

@@ -9,6 +9,11 @@ export const manages = (m, uid) => m.status === 'live' && uid === chair(m) && el
 export const canReview = (m, uid) =>
   m.status === 'review' && (uid === m.host || (uid === chair(m) && eligible(m, uid)))
 export const signalManagers = (m) => signal(chair(m))
+export const signalRoom = (m) => {
+  for (const uid of new Set([m.host, m.chair, ...(m.participants || [])])) {
+    if (eligible(m, uid)) signal(uid)
+  }
+}
 export const permissions = (m, uid) => ({
   manage: manages(m, uid),
   invite: ['live', 'scheduled'].includes(m.status) && eligible(m, uid),

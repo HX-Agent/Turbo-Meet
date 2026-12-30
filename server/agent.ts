@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { memoryAnswer, memoryIntent } from './issues.js'
-import { signalManagers } from './roles.js'
+import { signalRoom } from './roles.js'
 import { cfg } from './config.ts'
 import { liveMeetings, audit, check, get, now, people, visibleTasks } from './db.js'
 import { analyze, day, rules } from './extract.ts'
@@ -102,7 +102,7 @@ export async function refreshPreview(mid: string) {
     cloud = allowed(m)
   c.busy = true
   c.error = ''
-  signalManagers(m)
+  signalRoom(m)
   try {
     const rows = ordered(snapshot),
       users = await members(m)
@@ -134,7 +134,7 @@ export async function refreshPreview(mid: string) {
     c.error = '整理失败，已保留上轮结果，可稍后重试。'
   } finally {
     c.busy = false
-    signalManagers((await get('meeting', mid)) || m)
+    signalRoom((await get('meeting', mid)) || m)
   }
   return preview(await get('meeting', mid))
 }

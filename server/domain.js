@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { connected, destination, externalTask } from './task-port.ts'
-import { canReview, manages } from './roles.js'
+import { canReview, eligible, manages } from './roles.js'
 import {
   id,
   now,
@@ -208,6 +208,8 @@ export async function detail(m, uid, agent = false) {
     }
   if (!agent && manages(m, uid))
     return { ...dto, guestExpiry: guest?.expires, media: [], items: [], summary: '' }
+  if (!agent && m.status === 'live' && eligible(m, uid))
+    return { ...dto, media: [], items: [], summary: '' }
   if (!agent && canReview(m, uid)) {
     const taskOptions = await prior(m)
     const editable = new Set(taskOptions.map((t) => t.id))
