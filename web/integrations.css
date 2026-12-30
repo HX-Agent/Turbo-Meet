@@ -41,3 +41,21 @@
   margin: 0;
   border-bottom: 1px solid var(--border);
 }
+.sandboxBlock {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.sandboxBlock > button.text {
+  font-weight: 600;
+  padding-left: 0;
+}
+.sandboxBody {
+  margin-top: 10px;
+}
+.sandboxActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}

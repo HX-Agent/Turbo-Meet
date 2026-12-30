@@ -1,0 +1,177 @@
+{
+  "contractVersion": "1.0",
+  "success": {
+    "identityMappingV1": {
+      "schemaVersion": "1.0",
+      "requestId": "req-id-001",
+      "idempotencyKey": "idem-id-001",
+      "tenantId": "tenant-demo-01",
+      "source": "飞书",
+      "externalSubject": "ou_7d8a6e6df7621556ce0d21922b676706",
+      "internalUid": "u1",
+      "departmentId": "dept-proc",
+      "enabled": true,
+      "revision": 1,
+      "expiresAt": 1893427200000,
+      "occurredAt": 1798500000000
+    },
+    "taskExchangeCreateV1": {
+      "schemaVersion": "1.0",
+      "eventId": "evt-task-001",
+      "requestId": "req-task-001",
+      "idempotencyKey": "idem-task-001",
+      "tenantId": "tenant-demo-01",
+      "source": "飞书",
+      "action": "create",
+      "taskId": "task-1001",
+      "meetingId": "meeting-1001",
+      "projectId": "试点",
+      "revision": 1,
+      "actorUid": "u0",
+      "occurredAt": 1798500001000,
+      "payload": {
+        "title": "确认变频器到货时间",
+        "owner": "u1",
+        "due": "2027-01-15",
+        "collaborators": ["u2"],
+        "status": "pending"
+      }
+    },
+    "taskExchangeUpdateV1": {
+      "schemaVersion": "1.0",
+      "eventId": "evt-task-002",
+      "requestId": "req-task-002",
+      "idempotencyKey": "idem-task-002",
+      "tenantId": "tenant-demo-01",
+      "source": "飞书",
+      "action": "update",
+      "taskId": "task-1001",
+      "externalId": "feishu-task-9001",
+      "meetingId": "meeting-1002",
+      "projectId": "试点",
+      "revision": 2,
+      "actorUid": "u0",
+      "occurredAt": 1798503600000,
+      "payload": {
+        "title": "确认变频器到货时间与质检单",
+        "owner": "u1",
+        "due": "2027-01-18",
+        "collaborators": ["u2"],
+        "status": "delay",
+        "reason": "供应商排产顺延三天"
+      }
+    },
+    "taskExchangeCancelV1": {
+      "schemaVersion": "1.0",
+      "eventId": "evt-task-003",
+      "requestId": "req-task-003",
+      "idempotencyKey": "idem-task-003",
+      "tenantId": "tenant-demo-01",
+      "source": "飞书",
+      "action": "cancel",
+      "taskId": "task-1001",
+      "externalId": "feishu-task-9001",
+      "meetingId": "meeting-1003",
+      "projectId": "试点",
+      "revision": 3,
+      "actorUid": "u0",
+      "occurredAt": 1798507200000,
+      "payload": {
+        "title": "确认变频器到货时间与质检单",
+        "owner": "u1",
+        "due": "2027-01-18",
+        "collaborators": ["u2"],
+        "status": "cancelled",
+        "reason": "已合并至新采购单"
+      }
+    },
+    "taskExchangeReceiptV1": {
+      "schemaVersion": "1.0",
+      "receiptId": "rcpt-9001",
+      "requestId": "req-task-002",
+      "idempotencyKey": "idem-rcpt-002",
+      "tenantId": "tenant-demo-01",
+      "source": "飞书",
+      "taskId": "task-1001",
+      "externalId": "feishu-task-9001",
+      "revision": 2,
+      "status": "doing",
+      "outcome": "accepted",
+      "due": "2027-01-18",
+      "note": "负责人已确认排期",
+      "url": "https://tasks.example.com/item/feishu-task-9001",
+      "actorSubject": "ou_7d8a6e6df7621556ce0d21922b676706",
+      "occurredAt": 1798503700000
+    }
+  },
+  "rejection": {
+    "transcriptForbidden": {
+      "schemaVersion": "1.0",
+      "requestId": "req-probe-001",
+      "idempotencyKey": "idem-probe-001",
+      "tenantId": "tenant-demo-01",
+      "source": "飞书",
+      "revision": 0,
+      "code": "TRANSCRIPT_FORBIDDEN",
+      "message": "外部集成接口禁止获取会议原文或录音资料",
+      "retryable": false,
+      "details": [],
+      "occurredAt": 1798507500000
+    },
+    "versionConflict": {
+      "schemaVersion": "1.0",
+      "requestId": "req-rcpt-stale",
+      "idempotencyKey": "idem-rcpt-stale",
+      "tenantId": "tenant-demo-01",
+      "source": "飞书",
+      "revision": 3,
+      "code": "VERSION_CONFLICT",
+      "message": "旧版本回执不能覆盖较新任务版本",
+      "retryable": false,
+      "details": [],
+      "occurredAt": 1798507600000
+    }
+  },
+  "fieldError": {
+    "response": {
+      "schemaVersion": "1.0",
+      "requestId": "req-bad-001",
+      "idempotencyKey": "idem-bad-001",
+      "tenantId": "tenant-demo-01",
+      "source": "飞书",
+      "revision": 0,
+      "code": "VALIDATION_ERROR",
+      "message": "任务交换字段校验失败",
+      "retryable": false,
+      "details": [
+        {
+          "path": "payload.due",
+          "issue": "Invalid ISO date"
+        }
+      ],
+      "occurredAt": 1798507700000
+    },
+    "invalidTaskPayloadSample": {
+      "schemaVersion": "1.0",
+      "eventId": "evt-bad-001",
+      "requestId": "req-bad-001",
+      "idempotencyKey": "idem-bad-001",
+      "tenantId": "tenant-demo-01",
+      "source": "飞书",
+      "action": "create",
+      "taskId": "task-bad-1",
+      "meetingId": "meeting-1001",
+      "projectId": "试点",
+      "revision": 1,
+      "actorUid": "u0",
+      "occurredAt": 1798507700000,
+      "payload": {
+        "title": "非法日期样例",
+        "owner": "u1",
+        "due": "2027/02/30",
+        "collaborators": [],
+        "status": "pending"
+      }
+    }
+  }
+}

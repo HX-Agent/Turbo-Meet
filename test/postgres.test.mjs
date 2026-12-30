@@ -73,12 +73,12 @@ async function prepareDatabase() {
 
 if (enabled) await prepareDatabase()
 
-test('PostgreSQL · 迁移、事务回滚、会议子表、并发版本和任务事件', { skip: !enabled }, async () => {
+test('PostgreSQL 璺?鏉╀胶些閵嗕椒绨ㄩ崝鈥虫礀濠婃哎鈧椒绱扮拋顔肩摍鐞涖劊鈧礁鑻熼崣鎴犲閺堫剙鎷版禒璇插娴滃娆?, { skip: !enabled }, async () => {
   const { db, get, put } = dbModule
   const { transaction, userTasks, listDocuments, attendanceDocuments } = postgresModule
   const users = [
-    { id: 'pg-u1', name: 'PG主持人', admin: false, aliases: [], department: '' },
-    { id: 'pg-u2', name: 'PG成员', admin: false, aliases: [], department: '' },
+    { id: 'pg-u1', name: 'PG娑撶粯瀵旀禍?, admin: false, aliases: [], department: '' },
+    { id: 'pg-u2', name: 'PG閹存劕鎲?, admin: false, aliases: [], department: '' },
   ]
   for (const user of users) await put('user', user)
   await assert.rejects(
@@ -96,7 +96,7 @@ test('PostgreSQL · 迁移、事务回滚、会议子表、并发版本和任务
     chair: 'pg-u1',
     participants: ['pg-u2'],
     project_id: 'pg-project',
-    title: 'PostgreSQL 集成测试',
+    title: 'PostgreSQL 闂嗗棙鍨氬ù瀣槸',
     status: 'review',
     rev: 1,
     start: Date.now(),
@@ -104,35 +104,35 @@ test('PostgreSQL · 迁移、事务回滚、会议子表、并发版本和任务
     rsvp: {},
     blocked: [],
     guest: null,
-    media: [{ id: 'pg-track', speaker: 'PG主持人', offset: 0, uid: 'pg-u1' }],
-    rows: [{ id: 'pg-segment', track: 'pg-track', at: 0, speaker: 'PG主持人', text: '会议原文', source: 'audio' }],
+    media: [{ id: 'pg-track', speaker: 'PG娑撶粯瀵旀禍?, offset: 0, uid: 'pg-u1' }],
+    rows: [{ id: 'pg-segment', track: 'pg-track', at: 0, speaker: 'PG娑撶粯瀵旀禍?, text: '娴兼俺顔呴崢鐔告瀮', source: 'audio' }],
     items: [],
-    summary: '会议摘要',
+    summary: '娴兼俺顔呴幗妯款洣',
     context: {},
   }
   await put('meeting', meeting)
   const loaded = await get('meeting', meeting.id)
-  assert.equal(loaded.rows[0].text, '会议原文')
+  assert.equal(loaded.rows[0].text, '娴兼俺顔呴崢鐔告瀮')
   assert.equal(loaded.media[0].id, 'pg-track')
   const first = await get('meeting', meeting.id)
   const second = await get('meeting', meeting.id)
-  first.summary = '第一次更新'
+  first.summary = '缁楊兛绔村▎鈩冩纯閺?
   const started = Date.parse('2026-03-10T09:00:00+08:00')
   first.attendanceFacts = {
     actualStartMs: started,
     actualEndMs: started + 3600000,
     sharedDeviceSubjectIds: ['pg-u1'],
-    manualAttendees: [{ uid: 'pg-u1', status: 'verified', by: 'pg-u1', at: started, reason: '核实现场签到' }],
-    history: [{ at: started, by: 'pg-u1', action: 'verify_attendee', reason: '核实现场签到', uid: 'pg-u1' }],
+    manualAttendees: [{ uid: 'pg-u1', status: 'verified', by: 'pg-u1', at: started, reason: '閺嶇鐤勯悳鏉挎簚缁涙儳鍩? }],
+    history: [{ at: started, by: 'pg-u1', action: 'verify_attendee', reason: '閺嶇鐤勯悳鏉挎簚缁涙儳鍩?, uid: 'pg-u1' }],
   }
   first.speakerReview = { version: 1, sharedTrackIds: ['pg-track'], roles: [], segments: {}, history: [] }
   await put('meeting', first)
-  second.summary = '过期更新'
+  second.summary = '鏉╁洦婀￠弴瀛樻煀'
   await assert.rejects(put('meeting', second), (error) => error.status === 409)
 
   const task = {
     id: 'pg-task-1',
-    title: '验证 PostgreSQL 任务',
+    title: '妤犲矁鐦?PostgreSQL 娴犺濮?,
     owner: 'pg-u1',
     host: 'pg-u1',
     collaborators: ['pg-u2'],
@@ -140,14 +140,14 @@ test('PostgreSQL · 迁移、事务回滚、会议子表、并发版本和任务
     mid: meeting.id,
     status: 'pending',
     due: '2027-01-01',
-    history: [{ title: '初始任务' }],
+    history: [{ title: '閸掓繂顫愭禒璇插' }],
   }
   await put('task', task)
   assert.equal((await userTasks('pg-u1')).length, 1)
   assert.equal(Number((await db.prepare('SELECT count(*) AS n FROM task_events WHERE task_id=?').get(task.id)).n), 1)
-  const documents = await listDocuments('pg-u1', { q: '原文', project_id: 'pg-project', person: '' })
+  const documents = await listDocuments('pg-u1', { q: '閸樼喐鏋?, project_id: 'pg-project', person: '' })
   assert.equal(documents.length, 1)
-  assert.equal(documents[0].summary, '第一次更新')
+  assert.equal(documents[0].summary, '缁楊兛绔村▎鈩冩纯閺?)
   assert.equal(documents[0].matched, true)
   const { applySpeakerReview } = await import('../server/speaker-review.ts')
   const beforeReview = await get('meeting', meeting.id)
@@ -166,7 +166,7 @@ test('PostgreSQL · 迁移、事务回滚、会议子表、并发版本和任务
   const persisted = await get('meeting', meeting.id)
   assert.deepEqual(persisted.speakerReview, review)
   assert.deepEqual(persisted.rows, meeting.rows)
-  assert.equal(persisted.summary, '第一次更新')
+  assert.equal(persisted.summary, '缁楊兛绔村▎鈩冩纯閺?)
   const jsonb = await db.prepare("SELECT body->'speakerReview' AS review FROM meetings WHERE id=?").get(meeting.id)
   assert.deepEqual(jsonb.review, review)
   assert.ok(review.history.some((entry) => entry.scope === 'segment'))
@@ -190,7 +190,7 @@ test('PostgreSQL · 迁移、事务回滚、会议子表、并发版本和任务
     proposer: 'pg-u2',
     approver: 'pg-u1',
     itemId: null,
-    reason: 'PG 验证更正提案',
+    reason: 'PG 妤犲矁鐦夐弴瀛橆劀閹绘劖顢?,
     status: 'pending',
     createdAt: Date.now(),
   }
@@ -205,13 +205,13 @@ test('PostgreSQL · 迁移、事务回滚、会议子表、并发版本和任务
     recipient: 'pg-u2',
     revision: 1,
     channel: 'in_app',
-    title: 'PG 任务通知',
+    title: 'PG 娴犺濮熼柅姘辩叀',
     status: 'sent',
     attempts: 1,
     createdAt: Date.now(),
     sentAt: Date.now(),
   })
-  const noticeId = await notice('pg-u2', meeting.id, 'PG 任务通知', task.id, { deliveryId })
+  const noticeId = await notice('pg-u2', meeting.id, 'PG 娴犺濮熼柅姘辩叀', task.id, { deliveryId })
   await markRead('pg-u2', noticeId)
   const acked = await get('task_delivery', deliveryId)
   assert.equal(acked.status, 'acknowledged')
@@ -242,17 +242,56 @@ test('PostgreSQL · 迁移、事务回滚、会议子表、并发版本和任务
   published.blocked = ['pg-u2']
   await put('meeting', published)
   assert.deepEqual(await attendanceDocuments('pg-u2'), [])
+  // F-406: Integration sandbox metadata JSONB roundtrip and forbidden transcript audit.
+  const sandbox = await import('../server/integration-sandbox.ts')
+  await sandbox.configureSandbox('pg-u1', { reset: true, allowedProjects: ['pg-project'] })
+  const fx = sandbox.fixedIntegrationFixtures()
+  const pgBind = await sandbox.bindLocalIdentity('pg-u1', {
+    ...fx.identityBind,
+    internalUid: 'pg-u2',
+    requestId: 'req-pg-bind-1',
+    idempotencyKey: 'idem-pg-bind-1',
+  })
+  assert.equal(pgBind.ok, true)
+  const pgDispatch = await sandbox.dispatchLocalTask('pg-u1', {
+    ...fx.taskCreate,
+    taskId: 'pg-ext-task-1',
+    meetingId: meeting.id,
+    projectId: 'pg-project',
+    actorUid: 'pg-u1',
+    requestId: 'req-pg-task-1',
+    idempotencyKey: 'idem-pg-task-1',
+    payload: { ...fx.taskCreate.payload, owner: 'pg-u2', collaborators: ['pg-u1'] },
+  })
+  assert.equal(pgDispatch.ok, true)
+  const pgProbe = await sandbox.queryLocalResource('pg-u1', {
+    tenantId: fx.tenantId,
+    source: fx.source,
+    requestId: 'req-pg-probe-1',
+    resourceKind: 'transcript',
+    resourceId: meeting.id,
+  })
+  assert.equal(pgProbe.ok, false)
+  assert.equal(pgProbe.error.code, 'TRANSCRIPT_FORBIDDEN')
+  const pgSandboxState = await sandbox.readSandboxState()
+  assert.equal(Object.keys(pgSandboxState.identities).length, 1)
+  assert.equal(Object.keys(pgSandboxState.tasks).length, 1)
+  const pgAudit = await db
+    .prepare("SELECT body FROM audit_log WHERE body->>'action'='拦截外部越权索取原文' ORDER BY seq DESC LIMIT 1")
+    .get()
+  assert.ok(pgAudit)
+  assert.match(pgAudit.body.details, /req-pg-probe-1/)
 })
 
-test('PostgreSQL · F-402 待确认事项稳定保存和读取', { skip: !enabled }, async () => {
+test('PostgreSQL 璺?F-402 瀵板懐鈥樼拋銈勭皑妞ゅ湱菙鐎规矮绻氱€涙ê鎷扮拠璇插絿', { skip: !enabled }, async () => {
   const { db, get, put, all } = dbModule
   const record = {
     id: 'followup:pg-m1:pg-question',
     kind: 'followup',
     project_id: 'pg-project',
     source: { mid: 'pg-m1', item: 'pg-question', revision: 2 },
-    title: '供应商接口是否需要继续研究',
-    reason: '缺少联调结果',
+    title: '娓氭稑绨查崯鍡樺复閸欙絾妲搁崥锕傛付鐟曚胶鎴风紒顓犵埡缁?,
+    reason: '缂傚搫鐨懕鏃囩殶缂佹挻鐏?,
     refs: ['pg-segment'],
     suggestedOwner: '',
     status: 'pending',

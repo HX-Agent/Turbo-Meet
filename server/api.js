@@ -5,6 +5,12 @@ import { probeASR, stopAudio } from './cloud-audio.ts'
 import { probeLLM } from './agent-model.ts'
 import { diarizationStatus } from './diarization.ts'
 import { configuration, saveSources, importDirectory } from './integrations.ts'
+import {
+  readSandboxState,
+  configureSandbox,
+  runSandboxScenario,
+  fixedIntegrationFixtures,
+} from './integration-sandbox.ts'
 import { connected, destination, externalTask } from './task-port.ts'
 import { readReport, saveReport, subscribe, changeCategory } from './reports.js'
 import { issueView, changeIssue } from './issues.js'
@@ -447,6 +453,15 @@ api.use('/integrations', async (req, res, next) => {
 api.get('/integrations', async (req, res) => res.json(await configuration()))
 api.post('/integrations/sources', async (req, res) => res.json(await saveSources(req.uid, req.body)))
 api.post('/integrations/directory', async (req, res) => res.json(await importDirectory(req.uid, req.body)))
+api.get('/integrations/sandbox', async (req, res) =>
+  res.json({ ...(await readSandboxState()), fixtures: fixedIntegrationFixtures() }),
+)
+api.post('/integrations/sandbox/config', async (req, res) =>
+  res.json(await configureSandbox(req.uid, req.body)),
+)
+api.post('/integrations/sandbox/simulate', async (req, res) =>
+  res.json(await runSandboxScenario(req.uid, req.body)),
+)
 api.get('/users', async (req, res) => res.json(await people()))
 api.post('/users', async (req, res) => {
   webOnly(req)
