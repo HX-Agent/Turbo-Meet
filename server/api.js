@@ -58,6 +58,13 @@ import {
   resolveItem,
 } from './domain.js'
 import { parseText } from './extract.ts'
+import {
+  currentSpeakerReview,
+  applySpeakerReview,
+  previewSpeakerReview,
+  presentSpeakerView,
+  summarizeSpeakerAttendance,
+} from './speaker-review.ts'
 import { ask, observe, preview, refreshPreview, stopAgent } from './agent.ts'
 import * as live from './live.js'
 import { convert } from './audio.ts'
@@ -626,6 +633,52 @@ api.get(root, async (req, res) => {
   }
   res.json(dto)
 })
+async function speakerReviewMeeting(req, editing = false) {
+  webOnly(req)
+  const m = await read(req)
+  check(
+    !/^(guest-|rec-)/.test(req.uid) &&
+      !m.blocked?.includes(req.uid) &&
+      (m.host === req.uid || canReview(m, req.uid)),
+    '无权访问或会议不存在',
+    404,
+  )
+  if (editing) check(m.status === 'review' && !m.purged, '当前会议不可核对发言人', 409)
+  return m
+}
+function speakerReviewDetail(m, users) {
+  return {
+    rev: m.rev,
+    review: currentSpeakerReview(m),
+    speakerView: presentSpeakerView(m, users),
+    speakerAttendance: summarizeSpeakerAttendance(m),
+  }
+}
+api.get(root + '/speaker-review', async (req, res) => {
+  const m = await speakerReviewMeeting(req)
+  res.json(speakerReviewDetail(m, await people()))
+})
+api.post(root + '/speaker-review/preview', async (req, res) => {
+  const m = await speakerReviewMeeting(req, true)
+  res.json(await previewSpeakerReview(m, req.body, await people()))
+})
+api.post(root + '/speaker-review', async (req, res) => {
+  const result = await atomic(async () => {
+    const m = await speakerReviewMeeting(req, true)
+    check(!locks.has(m.id), '会议正在变更，请稍后重试', 409)
+    const users = await people()
+    await applySpeakerReview(m, req.body, req.uid, users)
+    await update(m)
+    await audit(
+      m.id,
+      req.uid,
+      '核对共麦发言人',
+      '共用音轨 ' + (m.speakerReview?.sharedTrackIds?.length || 0) + ' 条',
+    )
+    return speakerReviewDetail(m, users)
+  })
+  res.json(result)
+})
 api.get(root + '/preview', async (req, res) => {
   webOnly(req)
   const m = await manager(req)
@@ -1015,7 +1068,9 @@ async function webOnlyCheck(req, res, next) {
 api.get(root + '/audio/:track', async (req, res) => {
   const m = await read(req)
   check(
-    (req.uid === m.host || m.status === 'published' || (!req.agent && canReview(m, req.uid))) &&
+    !/^(guest-|rec-)/.test(req.uid) &&
+      !m.blocked?.includes(req.uid) &&
+      (req.uid === m.host || m.status === 'published' || (!req.agent && canReview(m, req.uid))) &&
       m.media.some((t) => t.id === req.params.track),
     '无法回放',
     404,

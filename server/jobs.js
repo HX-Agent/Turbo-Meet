@@ -26,6 +26,7 @@ import {
 } from './db.js'
 import { prior, taskChange } from './domain.js'
 import { day, plus, analyze } from './extract.ts'
+import { currentSpeakerReview } from './speaker-review.ts'
 import { transcribe } from './audio.ts'
 import { buildStructuredSummary } from './structured-summary.ts'
 import { observe, stopAgent } from './agent.ts'
@@ -157,9 +158,10 @@ async function perform(job) {
   }
   const rows = m.rows
   rows.sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity))
-  const users = (await people()).filter((u) => u.id === m.host || m.participants.includes(u.id))
+  const directory = await people()
+  const users = directory.filter((u) => u.id === m.host || m.participants.includes(u.id))
   const result = rows.length
-    ? await analyze(m, m.useAI && !m.aiLocal ? users : await people(), await prior(m), rows)
+    ? await analyze(m, users, await prior(m), rows, {}, directory)
     : { items: [], summary: '', engine: '手工整理' }
   result.structuredSummary = buildStructuredSummary(
     result.summary,
@@ -172,6 +174,7 @@ async function perform(job) {
     const current = await get('meeting', mid)
     if (current.rev !== m.rev) return
     Object.assign(current, result, { rows, status: 'review', error: null, audioPaused: false })
+    if (current.speakerReview) current.speakerReview = currentSpeakerReview(current)
     await update(current)
     await audit(mid, 'system', '生成纪要草稿', result.engine)
     await notice(m.host, mid, '待你审核 · ' + m.title)
@@ -299,6 +302,7 @@ export async function sweep() {
         const files = m.media
         m.media = []
         m.rows = []
+        delete m.speakerReview
         m.context = {}
         await keepEffort(m)
         m.purged = now()

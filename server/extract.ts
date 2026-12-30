@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { summarize, type Member, type Row, type Draft } from './agent-model.ts'
 import { cfg } from './config.ts'
 import { measured } from './models.ts'
-type User = Member & { aliases?: string[] }
+import { speakerEvidence, type MeetingSource } from './speaker-review.ts'
+type User = Member & { disabled?: boolean }
 type TranscriptRow = Row & { source?: string; track?: string }
 type ItemKind = Draft['items'][number]['kind']
 type CandidateItem = {
@@ -28,7 +29,7 @@ export type NormalizedItem = {
   state: 'include' | 'hold' | 'omit'
 }
 type PreviousTask = { id: string; title: string }
-type AnalysisMeeting = {
+type AnalysisMeeting = Pick<MeetingSource, 'media' | 'speakerReview'> & {
   started?: string | number
   start?: string | number
   useAI: boolean
@@ -90,14 +91,60 @@ export function parseText(text: string): TranscriptRow[] {
   }
   return rows
 }
-const terms = (u: User): string[] => [u.name, ...(u.aliases || [])].filter(Boolean)
+const terms = (u: User): string[] => [u.name, ...(u.aliases || [])].map((s) => s.trim()).filter(Boolean)
 function owners(text: string, users: User[]): string[] {
   const hits = users
     .flatMap((u) => terms(u).map((name) => ({ index: text.indexOf(name), name, u })))
     .filter((h) => h.index >= 0)
     .sort((a, b) => a.index - b.index || b.name.length - a.name.length)
   if (!hits.length) return []
-  return hits.filter((h) => h.index === hits[0].index && h.name === hits[0].name).map((h) => h.u.id)
+  return [...new Set(hits.filter((h) => h.index === hits[0].index && h.name === hits[0].name).map((h) => h.u.id))]
+}
+const datePhrase =
+  /(?:在|于)?(?:(?:20\d\d[-年/.])?\d{1,2}[-月/.]\d{1,2}日?|(?:下下|下|本|这)?(?:星期|周)[一二三四五六日天]|今天|明天|大后天|后天|今日|明日|今晚|明早|明晚)(?:上午|下午|晚上|中午)?(?:之?前)?/
+const taskLabel = /^(?:行动项|任务|待办)[：:]\s*/
+const assigns = /^(?:(?:不对[，,]?)?(?:改由|改成|改为|改到|换成|还是由|改)|安排|指定|请|由|让)\s*/
+const action =
+  /^(?:负责|提交|完成|交(?:付|初稿|报告|\S)|写|撰写|跟(?:进|客户)|催|落实|提供|发送|发给|整理|对接|联系|牵头|推进|给出|发出|准备|更新|补齐|发布|处理|检查|核对|修复|分析|制作|设计|审核|调查|汇报|协调|确认|记录|测试|编写)/
+
+function namedAssignment(clause: string, users: User[]) {
+  const names = users.flatMap(terms).sort((a, b) => b.length - a.length)
+  let statement = clause.trim().replace(taskLabel, '')
+  const speaker = names.find((name) => statement.startsWith(name) && assigns.test(statement.slice(name.length)))
+  if (speaker) statement = statement.slice(speaker.length)
+  const delegated = assigns.test(statement)
+  statement = statement.replace(assigns, '')
+  const name = names.find((n) => statement.startsWith(n))
+  if (!name) return
+  const work = statement.slice(name.length).trim().replace(datePhrase, '').replace(/^[：:\s]*(?:来|要)?\s*/, '')
+  if (!action.test(work) && !(delegated && /^交$/.test(work))) return
+  const ids = users.filter((u) => terms(u).includes(name))
+  return {
+    title: work.replace(/^(?:负责|牵头)\s*/, '') || work,
+    uid: ids.length === 1 && !ids[0].disabled ? ids[0].id : '',
+  }
+}
+
+function clauses(text: string, users: User[]) {
+  return text.split(/[。；;\n]+/).flatMap((sentence) => {
+    const parts: string[] = []
+    const tokens = sentence.split(/([，,、])/)
+    for (let i = 0; i < tokens.length; i += 2) {
+      const part = tokens[i].trim()
+      const separator = tokens[i - 1] || ''
+      if (!part) continue
+      const assigned = namedAssignment(part, users)
+      if (
+        !parts.length ||
+        (separator === '、'
+          ? assigned && namedAssignment(parts[parts.length - 1], users)
+          : assigned || /^(?:我来|我会|需要|待办|任务|行动项|待确认|问题)/.test(part))
+      )
+        parts.push(part)
+      else parts[parts.length - 1] += separator + part
+    }
+    return parts
+  })
 }
 const key = (t: string) => t.replace(/[\p{P}\s]|安排|提交|完成|负责|提供|交付|确认|跟进|推进/gu, '')
 export function similar(a: string, b: string): boolean {
@@ -113,11 +160,33 @@ export function similar(a: string, b: string): boolean {
 // A proposal, open question or reported intention is never a confirmed act.
 const uncertain =
   /暂不决定|推迟决定|尚无结论|无结论|未定|没定|暂未定|尚未定|尚无定论|先不决定|[?？]|(?:尚未|还未|暂未|未能|没(?:有)?|未|不(?:能|做|作)?|并非|无法)(?:正式|最终|作出|做出|形成|达成|作|做|下|能|有){0,3}(?:决定|决策|定论|结论|拍板|同意|通过|确定)|是否|能否|待(?:定|确认|讨论|决策)|还需讨论|再(?:做|作)?决定|再讨论|取决于|如果|假如|据说|听说|建议|提议|拟决定|打算|考虑一下/
+
+/** Identify an assignee from the task's own clause. Speaker and microphone identities are excluded. */
+export function namedTaskOwner(
+  title: string,
+  text: string,
+  users: User[],
+  tracks: Array<{ uid?: string; speaker?: string }> = [],
+): string {
+  const evidence = clauses(text, users)
+    .filter((clause) => !uncertain.test(clause))
+    .map((clause) => namedAssignment(clause, users))
+    .filter((a) => a !== undefined)
+  const exact = evidence.filter((a) => a.title === title)
+  const matches = exact.length ? exact : evidence.filter((a) => similar(a.title, title))
+  const ids = new Set(matches.map((a) => a.uid))
+  if (ids.size !== 1) return ''
+  const owner = users.find((u) => u.id === matches[0].uid)
+  if (!owner || tracks.some((t) => t.uid ? t.uid === owner.id : !!t.speaker && terms(owner).includes(t.speaker)))
+    return ''
+  return owner.id
+}
 export function normalize(
   items: CandidateItem[],
   rows: TranscriptRow[],
   users: User[],
   previous: PreviousTask[],
+  speaker?: ReturnType<typeof speakerEvidence>,
 ): NormalizedItem[] {
   const result: NormalizedItem[] = []
   for (const item of items) {
@@ -129,7 +198,11 @@ export function normalize(
         ? 'question'
         : item.kind
     const ids = owners(text, users)
-    const owner = ids.length === 1 && (!item.owner || ids[0] === item.owner) ? ids[0] : ''
+    const owner = refs.some((r) => speaker?.needsNamedOwner(r.id))
+      ? namedTaskOwner(item.title, text, users, refs.flatMap((r) => speaker?.deviceTracks(r.id) || []))
+      : ids.length === 1 && (!item.owner || ids[0] === item.owner) && !users.find((u) => u.id === ids[0])?.disabled
+        ? ids[0]
+        : ''
     const matches =
       item.kind === 'task' ? previous.filter((t) => similar(t.title, item.title) || text.includes(t.id)) : []
     result.push({
@@ -153,13 +226,13 @@ export function rules(
   date: string,
   users: User[],
   previous: PreviousTask[] = [],
+  speaker?: ReturnType<typeof speakerEvidence>,
 ) {
   const items: CandidateItem[] = []
   for (const row of rows) {
-    for (let s of row.text
-      .split(/[。；;\n]/)
-      .map((s) => s.trim())
-      .filter(Boolean)) {
+    const guarded = speaker?.needsNamedOwner(row.id)
+    const sentences = row.text.split(/[。；;\n]/).map((s) => s.trim()).filter(Boolean)
+    for (const s of guarded ? sentences.flatMap((sentence) => clauses(sentence, users)) : sentences) {
       const add = (kind: ItemKind, title: string, reason = '', extra: Partial<CandidateItem> = {}) =>
         items.push({ kind, title: title.trim(), reason, refs: [row.id], ...extra })
       if (/再讨论|再(?:做|作)?决定|暂时不定|留待|待下次/.test(s)) {
@@ -230,8 +303,10 @@ export function rules(
       const corrected = /^(?:不对[，,]?)?(?:改由|改成|改为|改到|换成|还是由|改)/.test(s)
       const dateString = due(s, date)
       const found = owners(s, users)
+      const assignment = guarded ? namedAssignment(s, users) : undefined
       if (
         !corrected &&
+        !assignment &&
         !/负责|提交|完成|交付|待办|落实|安排|行动项|任务|跟进|延期|再延|提供|发送|发给|整理|对接|牵头|推进|交初稿|交报告|给出|发出|准备|更新|补齐|发布|我来|我会/.test(
           s,
         ) &&
@@ -240,7 +315,7 @@ export function rules(
         continue
       if (/已完成|已经提交|已交付|已经发|已发送|已发布/.test(s)) continue
       let title = s
-        .replace(/^(行动项|任务|待办)[：:]/, '')
+        .replace(taskLabel, '')
         .replace(/^(请|由|让|安排|改由|改成|改为|改到|改|换成|还是由)/, '')
         .trim()
       const name = users
@@ -249,12 +324,10 @@ export function rules(
         .find((n) => title.startsWith(n))
       if (name) title = title.slice(name.length)
       title = title
-        .replace(
-          /(?:在|于)?(?:(?:20\d\d[-年/.])?\d{1,2}[-月/.]\d{1,2}日?|(?:下下|下|本|这)?(?:星期|周)[一二三四五六日天]|今天|明天|后天|今日|明日|今晚)(?:上午|下午|晚上|中午)?(?:之?前)?/,
-          '',
-        )
+        .replace(datePhrase, '')
         .replace(/^[，,：:\s]*(请|负责|牵头|来|我来|我会)?[，,：:\s]*/, '')
         .trim()
+      if (assignment) title = assignment.title
       const update =
         corrected && (lastMatching(items, (i) => i.kind === 'task' && similar(i.title, title)) || last)
       if (update) {
@@ -266,7 +339,7 @@ export function rules(
       } else add('task', title || s, '', { due: dateString, owner: found.length === 1 ? found[0] : '' })
     }
   }
-  const out = normalize(items, rows, users, previous)
+  const out = normalize(items, rows, users, previous, speaker)
   return {
     items: out,
     summary:
@@ -285,17 +358,19 @@ export async function analyze(
   previous: PreviousTask[],
   rows: TranscriptRow[],
   options: Record<string, unknown> = {},
+  ownerDirectory = users,
 ) {
   const date = day(m.started || m.start)
-  if (!m.useAI) return rules(rows, date, users, previous)
+  const speaker = speakerEvidence({ ...m, rows })
+  if (!m.useAI) return rules(rows, date, ownerDirectory, previous, speaker)
   if (m.aiLocal) {
     const { offline } = await import('./inference.js')
     try {
       return await measured({ kind: 'llm', model: 'Qwen2.5', id: 'local' }, '会后整理', () =>
-        offline(m, users, previous, rows),
+        offline(m, ownerDirectory, previous, rows, speaker),
       )
     } catch {
-      return { ...rules(rows, date, users, previous), engine: '本地规则 · 小模型运行失败' }
+      return { ...rules(rows, date, ownerDirectory, previous, speaker), engine: '本地规则 · 小模型运行失败' }
     }
   }
   const draft = await summarize({
@@ -305,7 +380,7 @@ export async function analyze(
     ...options,
     meeting: m as Parameters<typeof summarize>[0]['meeting'],
   })
-  const items = normalize(draft.items, rows, users, previous)
+  const items = normalize(draft.items, rows, ownerDirectory, previous, speaker)
   for (const item of items)
     if (
       item.kind === 'task' &&

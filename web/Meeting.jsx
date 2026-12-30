@@ -1,4 +1,5 @@
 import { References, Decision, Attendance } from './ReviewDetails'
+import { SpeakerReview } from './SpeakerReview'
 import DeviceCheck from './DeviceCheck'
 import { IssuePanel } from './Issues'
 import React, { useState, useRef, useEffect, useMemo } from 'react'
@@ -278,6 +279,7 @@ function saveText(file, body, type = 'text/plain') {
 }
 function Evidence({ m, focus, setFocus }) {
   const { toast } = useApp()
+  const speakers = useMemo(() => new Map(m.speakerView?.segments.map((s) => [s.segmentId, s])), [m.speakerView])
   const [q, setQ] = useState(''),
     [current, setCurrent] = useState(m.media[0]?.id),
     [page, setPage] = useState(0),
@@ -401,6 +403,7 @@ function Evidence({ m, focus, setFocus }) {
           <div className="scroll" ref={scroll}>
             {matches.slice(index * 60, index * 60 + 60).map((r) => {
               const Tag = r.track ? 'button' : 'div'
+              const speaker = speakers.get(r.id)
               return (
                 <Tag
                   key={r.id}
@@ -410,7 +413,9 @@ function Evidence({ m, focus, setFocus }) {
                   onClick={r.track ? () => play(r) : undefined}
                 >
                   <div className="row">
-                    <b>{r.speaker || '会议记录'}</b>
+                    <b>{speaker?.resolvedSpeaker || r.speaker || '会议记录'}</b>
+                    {speaker?.attributionSource === 'review' && <small>发言人核对 · 已核实</small>}
+                    {speaker?.verificationStatus === 'conflict' && <small className="warn">发言归属冲突</small>}
                     <small>
                       {r.track && <Headphones size={13} />} {stamp(r.at)}
                     </small>
@@ -621,7 +626,20 @@ function Draft({ m, host, latest, lock, dirty }) {
   const changes = items.filter((i) => i.kind === 'task' && i.state === 'include')
   const restricted =
     !host && changes.some((i) => i.target && (i.owner !== uid || !open.some((t) => t.id === i.target)))
-  const stale = dirty && (m.rev !== latest.rev || latest.status !== 'review')
+  const stale = dirty && (
+    latest.status !== 'review' ||
+    (m.rev !== latest.rev && (
+      m.summary !== latest.summary ||
+      JSON.stringify(m.items) !== JSON.stringify(latest.items) ||
+      JSON.stringify(m.rows) !== JSON.stringify(latest.rows) ||
+      m.taskRoute?.key !== latest.taskRoute?.key
+    ))
+  )
+  const speakerByRow = useMemo(
+    () => new Map((latest.speakerView?.segments || []).map((s) => [s.segmentId, s])),
+    [latest.speakerView],
+  )
+  const evidenceByRow = useMemo(() => new Map(m.rows.map((row) => [row.id, row])), [m.rows])
   useEffect(() => {
     if (stale) document.querySelector('.conflictPanel')?.scrollIntoView({ block: 'nearest' })
   }, [stale])
@@ -719,7 +737,7 @@ function Draft({ m, host, latest, lock, dirty }) {
   async function submit(publish) {
     await run(async () => {
       await api('meetings/' + m.id + '/' + (publish ? 'publish' : 'draft'), {
-        rev: m.rev,
+        rev: latest.rev,
         taskRoute: m.taskRoute,
         items,
         summary,
@@ -737,7 +755,7 @@ function Draft({ m, host, latest, lock, dirty }) {
           ...new Set(
             m.rows
               .filter((r) => i.refs.includes(r.id))
-              .map((r) => r.speaker)
+              .map((r) => speakerByRow.get(r.id)?.resolvedSpeaker || r.speaker)
               .filter(Boolean),
           ),
         ].join('、') || '未知')
@@ -908,6 +926,13 @@ function Draft({ m, host, latest, lock, dirty }) {
                     )
                     const other = group.filter((t) => t.id !== i.id)
                     const task = tasks.find((t) => t.id === i.task_id)
+                    const evidence = i.refs.map((id) => speakerByRow.get(id)).filter(Boolean)
+                    const disputed = evidence.some((s) => s.verificationStatus === 'conflict')
+                    const shared = latest.speakerReview?.sharedTrackIds || []
+                    const unresolvedShared = evidence.some((s) => {
+                      const track = evidenceByRow.get(s.segmentId)?.track
+                      return s.verificationStatus !== 'verified' && (track ? shared.includes(track) : shared.length > 0)
+                    })
                     const bind = (k) => ({
                       value: i[k] || '',
                       onChange: (e) => patch(i.id, { [k]: e.target.value }),
@@ -938,7 +963,11 @@ function Draft({ m, host, latest, lock, dirty }) {
                             {kind === 'task' && (
                               <>
                                 <div className="fields">
-                                  <select aria-label="负责人" {...bind('owner')}>
+                                  <select
+                                    aria-label="负责人"
+                                    value={i.owner || ''}
+                                    onChange={(e) => patch(i.id, { owner: e.target.value, ownerConfirmed: !!e.target.value })}
+                                  >
                                     <option value="">待指定负责人</option>
                                     {users
                                       .filter((u) => !u.disabled || u.id === i.owner)
@@ -950,6 +979,11 @@ function Draft({ m, host, latest, lock, dirty }) {
                                   </select>
                                   <input aria-label="截止日期" type="date" {...bind('due')} />
                                 </div>
+                                {unresolvedShared && !!i.owner && !i.ownerConfirmed && (
+                                  <button type="button" className="text" onClick={() => patch(i.id, { ownerConfirmed: true })}>
+                                    确认目录负责人 · {user(i.owner).name} ({i.owner})
+                                  </button>
+                                )}
                                 {open.length > 0 && (
                                   <select aria-label="新建或更新" {...bind('target')}>
                                     <option value="">新建任务</option>
@@ -999,6 +1033,15 @@ function Draft({ m, host, latest, lock, dirty }) {
                         )}
                         {kind === 'decision' && <Decision item={i} m={m} />}
                         {kind === 'viewpoint' && <small>{attribution(i)}</small>}
+                        {evidence.some((s) => s.attributionSource === 'review') && (
+                          <small>发言人核对 · {[...new Set(evidence.filter((s) => s.resolvedSpeaker).map((s) => s.resolvedSpeaker))].join('、')}</small>
+                        )}
+                        {disputed && (
+                          <p className="warn">
+                            原文发言归属冲突。{edit && kind === 'task' && '请先核对发言人，或暂缓此项。'}
+                          </p>
+                        )}
+                        {!disputed && unresolvedShared && <small>共麦原文 · 发言人待核实</small>}
                         {edit && noSource.includes(i) && <p className="warn">请关联原文，或先暂缓此条。</p>}
                         {edit && <References item={i} rows={m.rows} patch={patch} />}
                         <div className="row sources">
@@ -1194,7 +1237,7 @@ function Draft({ m, host, latest, lock, dirty }) {
           </section>
         )}
       </div>
-      <Evidence m={m} focus={focus} setFocus={setFocus} />
+      <Evidence m={{ ...m, speakerView: latest.speakerView }} focus={focus} setFocus={setFocus} />
     </div>
   )
 }
@@ -1227,14 +1270,17 @@ export function Meeting({ m }) {
       {['scheduled', 'live'].includes(m.status) ? (
         <Lobby key={m.id} m={m} host={host} />
       ) : m.status === 'published' || m.permissions?.review || (host && local) ? (
-        <Draft
-          key={m.id + ':' + (local || m).rev}
-          m={local || m}
-          latest={m}
-          lock={lock}
-          dirty={!!local}
-          host={host}
-        />
+        <>
+          {m.speakerReview && m.permissions?.review && !m.purged && <SpeakerReview key={m.id} m={m} />}
+          <Draft
+            key={m.id + ':' + (local || m).rev}
+            m={local || m}
+            latest={m}
+            lock={lock}
+            dirty={!!local}
+            host={host}
+          />
+        </>
       ) : (
         <section className="card center">
           {m.status === 'processing' ? (
