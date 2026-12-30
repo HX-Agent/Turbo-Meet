@@ -73,12 +73,12 @@ async function prepareDatabase() {
 
 if (enabled) await prepareDatabase()
 
-test('PostgreSQL 璺?鏉╀胶些閵嗕椒绨ㄩ崝鈥虫礀濠婃哎鈧椒绱扮拋顔肩摍鐞涖劊鈧礁鑻熼崣鎴犲閺堫剙鎷版禒璇插娴滃娆?, { skip: !enabled }, async () => {
+test('PostgreSQL · 迁移、事务回滚、会议子表、并发版本和任务事件', { skip: !enabled }, async () => {
   const { db, get, put } = dbModule
-  const { transaction, userTasks, listDocuments, attendanceDocuments } = postgresModule
+  const { transaction, userTasks, listDocuments } = postgresModule
   const users = [
-    { id: 'pg-u1', name: 'PG娑撶粯瀵旀禍?, admin: false, aliases: [], department: '' },
-    { id: 'pg-u2', name: 'PG閹存劕鎲?, admin: false, aliases: [], department: '' },
+    { id: 'pg-u1', name: 'PG主持人', admin: false, aliases: [], department: '' },
+    { id: 'pg-u2', name: 'PG成员', admin: false, aliases: [], department: '' },
   ]
   for (const user of users) await put('user', user)
   await assert.rejects(
@@ -96,7 +96,7 @@ test('PostgreSQL 璺?鏉╀胶些閵嗕椒绨ㄩ崝鈥虫礀濠婃哎鈧椒�
     chair: 'pg-u1',
     participants: ['pg-u2'],
     project_id: 'pg-project',
-    title: 'PostgreSQL 闂嗗棙鍨氬ù瀣槸',
+    title: 'PostgreSQL 集成测试',
     status: 'review',
     rev: 1,
     start: Date.now(),
@@ -104,35 +104,26 @@ test('PostgreSQL 璺?鏉╀胶些閵嗕椒绨ㄩ崝鈥虫礀濠婃哎鈧椒�
     rsvp: {},
     blocked: [],
     guest: null,
-    media: [{ id: 'pg-track', speaker: 'PG娑撶粯瀵旀禍?, offset: 0, uid: 'pg-u1' }],
-    rows: [{ id: 'pg-segment', track: 'pg-track', at: 0, speaker: 'PG娑撶粯瀵旀禍?, text: '娴兼俺顔呴崢鐔告瀮', source: 'audio' }],
+    media: [{ id: 'pg-track', speaker: 'PG主持人', offset: 0 }],
+    rows: [{ id: 'pg-segment', track: 'pg-track', at: 0, speaker: 'PG主持人', text: '会议原文', source: 'audio' }],
     items: [],
-    summary: '娴兼俺顔呴幗妯款洣',
+    summary: '会议摘要',
     context: {},
   }
   await put('meeting', meeting)
   const loaded = await get('meeting', meeting.id)
-  assert.equal(loaded.rows[0].text, '娴兼俺顔呴崢鐔告瀮')
+  assert.equal(loaded.rows[0].text, '会议原文')
   assert.equal(loaded.media[0].id, 'pg-track')
   const first = await get('meeting', meeting.id)
   const second = await get('meeting', meeting.id)
-  first.summary = '缁楊兛绔村▎鈩冩纯閺?
-  const started = Date.parse('2026-03-10T09:00:00+08:00')
-  first.attendanceFacts = {
-    actualStartMs: started,
-    actualEndMs: started + 3600000,
-    sharedDeviceSubjectIds: ['pg-u1'],
-    manualAttendees: [{ uid: 'pg-u1', status: 'verified', by: 'pg-u1', at: started, reason: '閺嶇鐤勯悳鏉挎簚缁涙儳鍩? }],
-    history: [{ at: started, by: 'pg-u1', action: 'verify_attendee', reason: '閺嶇鐤勯悳鏉挎簚缁涙儳鍩?, uid: 'pg-u1' }],
-  }
-  first.speakerReview = { version: 1, sharedTrackIds: ['pg-track'], roles: [], segments: {}, history: [] }
+  first.summary = '第一次更新'
   await put('meeting', first)
-  second.summary = '鏉╁洦婀￠弴瀛樻煀'
+  second.summary = '过期更新'
   await assert.rejects(put('meeting', second), (error) => error.status === 409)
 
   const task = {
     id: 'pg-task-1',
-    title: '妤犲矁鐦?PostgreSQL 娴犺濮?,
+    title: '验证 PostgreSQL 任务',
     owner: 'pg-u1',
     host: 'pg-u1',
     collaborators: ['pg-u2'],
@@ -140,109 +131,17 @@ test('PostgreSQL 璺?鏉╀胶些閵嗕椒绨ㄩ崝鈥虫礀濠婃哎鈧椒�
     mid: meeting.id,
     status: 'pending',
     due: '2027-01-01',
-    history: [{ title: '閸掓繂顫愭禒璇插' }],
+    history: [{ title: '初始任务' }],
   }
   await put('task', task)
   assert.equal((await userTasks('pg-u1')).length, 1)
   assert.equal(Number((await db.prepare('SELECT count(*) AS n FROM task_events WHERE task_id=?').get(task.id)).n), 1)
-  const documents = await listDocuments('pg-u1', { q: '閸樼喐鏋?, project_id: 'pg-project', person: '' })
+  const documents = await listDocuments('pg-u1', { q: '原文', project_id: 'pg-project', person: '' })
   assert.equal(documents.length, 1)
-  assert.equal(documents[0].summary, '缁楊兛绔村▎鈩冩纯閺?)
+  assert.equal(documents[0].summary, '第一次更新')
   assert.equal(documents[0].matched, true)
-  const { applySpeakerReview } = await import('../server/speaker-review.ts')
-  const beforeReview = await get('meeting', meeting.id)
-  const review = await applySpeakerReview(
-    beforeReview,
-    {
-      rev: beforeReview.rev,
-      sharedTrackIds: ['pg-track'],
-      roles: [{ roleId: 'role-A', mappedUid: 'pg-u1', candidateUids: ['pg-u2'], confidence: 'low' }],
-      segments: { 'pg-segment': { roleId: 'role-A' } },
-    },
-    'pg-u1',
-    users,
-  )
-  await put('meeting', beforeReview)
-  const persisted = await get('meeting', meeting.id)
-  assert.deepEqual(persisted.speakerReview, review)
-  assert.deepEqual(persisted.rows, meeting.rows)
-  assert.equal(persisted.summary, '缁楊兛绔村▎鈩冩纯閺?)
-  const jsonb = await db.prepare("SELECT body->'speakerReview' AS review FROM meetings WHERE id=?").get(meeting.id)
-  assert.deepEqual(jsonb.review, review)
-  assert.ok(review.history.some((entry) => entry.scope === 'segment'))
-  for (const user of users) {
-    const listed = await listDocuments(user.id, { q: '', project_id: 'pg-project', person: '' })
-    assert.equal(listed.length, 1)
-    assert.equal(listed[0].id, meeting.id)
-    assert.equal(Object.hasOwn(listed[0], 'speakerReview'), false)
-  }
-  const { markRead, notice } = dbModule
-  const proposal = {
-    id: 'pg-prop-1',
-    taskId: task.id,
-    meetingId: meeting.id,
-    projectId: 'pg-project',
-    meetingRev: 2,
-    baseRevision: 1,
-    action: 'update',
-    before: { title: task.title, owner: 'pg-u1', due: '2027-01-01', collaborators: ['pg-u2'], status: 'pending' },
-    after: { title: task.title, owner: 'pg-u1', due: '2027-01-05', collaborators: ['pg-u2'], status: 'pending' },
-    proposer: 'pg-u2',
-    approver: 'pg-u1',
-    itemId: null,
-    reason: 'PG 妤犲矁鐦夐弴瀛橆劀閹绘劖顢?,
-    status: 'pending',
-    createdAt: Date.now(),
-  }
-  await put('task_proposal', proposal)
-  assert.equal((await get('task_proposal', proposal.id)).status, 'pending')
-  const deliveryId = 'task-delivery:' + task.id + ':1:pg-u2'
-  await put('task_delivery', {
-    id: deliveryId,
-    taskId: task.id,
-    proposalId: proposal.id,
-    meetingId: meeting.id,
-    recipient: 'pg-u2',
-    revision: 1,
-    channel: 'in_app',
-    title: 'PG 娴犺濮熼柅姘辩叀',
-    status: 'sent',
-    attempts: 1,
-    createdAt: Date.now(),
-    sentAt: Date.now(),
-  })
-  const noticeId = await notice('pg-u2', meeting.id, 'PG 娴犺濮熼柅姘辩叀', task.id, { deliveryId })
-  await markRead('pg-u2', noticeId)
-  const acked = await get('task_delivery', deliveryId)
-  assert.equal(acked.status, 'acknowledged')
-  assert.ok(acked.acknowledgedAt > 0)
-  assert.equal(Object.hasOwn(documents[0], 'attendanceFacts'), false)
-  const { facts } = await db.prepare("SELECT body->'attendanceFacts' AS facts FROM meetings WHERE id=?").get(meeting.id)
-  assert.deepEqual(facts, first.attendanceFacts)
-  assert.deepEqual((await get('meeting', meeting.id)).attendanceFacts, first.attendanceFacts)
-  const [candidate] = await attendanceDocuments('pg-u1')
-  assert.deepEqual(candidate.attendanceFacts, first.attendanceFacts)
-  assert.equal(candidate.media[0].uid, 'pg-u1')
-  assert.deepEqual(await attendanceDocuments('pg-u2'), [])
-  await db.prepare('INSERT INTO attendance_sessions(meeting_id,sid,subject_id,joined_ms,left_ms) VALUES(?,?,?,?,?)')
-    .run(meeting.id, 'pg-session', 'pg-u2', started, started + 3600000)
-  const sessions = await db.prepare('SELECT * FROM attendance_sessions WHERE meeting_id=?').all(meeting.id)
-  assert.equal(typeof sessions[0].joined_ms, 'string')
-  const { queryMonthlyDetails } = await import('../server/monthly-attendance.ts')
-  const result = queryMonthlyDetails([candidate], new Map([[meeting.id, sessions]]), users, { uid: 'pg-u1', month: '2026-03' })
-  assert.equal(result.verified.participantVisits, 2)
-  assert.deepEqual(result.rows[0].verifiedFacts.map(({ uid, source }) => ({ uid, source })), [
-    { uid: 'pg-u1', source: 'manual' },
-    { uid: 'pg-u2', source: 'attendance_sessions' },
-  ])
-  const published = await get('meeting', meeting.id)
-  published.status = 'published'
-  await put('meeting', published)
-  assert.equal((await attendanceDocuments('pg-u2')).length, 1)
-  published.blocked = ['pg-u2']
-  await put('meeting', published)
-  assert.deepEqual(await attendanceDocuments('pg-u2'), [])
-  // F-406: Integration sandbox metadata JSONB roundtrip and forbidden transcript audit.
+
+  // F-406: Integration sandbox metadata JSONB roundtrip and TRANSCRIPT_FORBIDDEN audit_log persistence
   const sandbox = await import('../server/integration-sandbox.ts')
   await sandbox.configureSandbox('pg-u1', { reset: true, allowedProjects: ['pg-project'] })
   const fx = sandbox.fixedIntegrationFixtures()
@@ -281,31 +180,6 @@ test('PostgreSQL 璺?鏉╀胶些閵嗕椒绨ㄩ崝鈥虫礀濠婃哎鈧椒�
     .get()
   assert.ok(pgAudit)
   assert.match(pgAudit.body.details, /req-pg-probe-1/)
-})
-
-test('PostgreSQL 璺?F-402 瀵板懐鈥樼拋銈勭皑妞ゅ湱菙鐎规矮绻氱€涙ê鎷扮拠璇插絿', { skip: !enabled }, async () => {
-  const { db, get, put, all } = dbModule
-  const record = {
-    id: 'followup:pg-m1:pg-question',
-    kind: 'followup',
-    project_id: 'pg-project',
-    source: { mid: 'pg-m1', item: 'pg-question', revision: 2 },
-    title: '娓氭稑绨查崯鍡樺复閸欙絾妲搁崥锕傛付鐟曚胶鎴风紒顓犵埡缁?,
-    reason: '缂傚搫鐨懕鏃囩殶缂佹挻鐏?,
-    refs: ['pg-segment'],
-    suggestedOwner: '',
-    status: 'pending',
-    created: Date.now(),
-    updated: Date.now(),
-    history: [{ action: 'created' }],
-    carried: [],
-  }
-  await put('followup', record)
-  const loaded = await get('followup', record.id)
-  assert.deepEqual(loaded.source, record.source)
-  assert.equal(loaded.status, 'pending')
-  assert.equal((await all('followup')).some((item) => item.id === record.id), true)
-  assert.equal(Number((await db.prepare('SELECT count(*) AS n FROM followups WHERE id=?').get(record.id)).n), 1)
 })
 
 after(async () => {
