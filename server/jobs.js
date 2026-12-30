@@ -27,6 +27,7 @@ import {
 import { prior, taskChange } from './domain.js'
 import { day, plus, analyze } from './extract.ts'
 import { transcribe } from './audio.ts'
+import { buildStructuredSummary } from './structured-summary.ts'
 import { observe, stopAgent } from './agent.ts'
 import { connected, exchangeTask, externalTask } from './task-port.ts'
 
@@ -160,6 +161,13 @@ async function perform(job) {
   const result = rows.length
     ? await analyze(m, m.useAI && !m.aiLocal ? users : await people(), await prior(m), rows)
     : { items: [], summary: '', engine: '手工整理' }
+  result.structuredSummary = buildStructuredSummary(
+    result.summary,
+    result.items,
+    m.rev + 1,
+    now(),
+    result.engine,
+  )
   await atomic(async () => {
     const current = await get('meeting', mid)
     if (current.rev !== m.rev) return

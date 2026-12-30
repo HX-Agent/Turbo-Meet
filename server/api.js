@@ -1030,6 +1030,7 @@ api.post(root + '/retry', async (req, res) => {
       rev: m.rev,
       items: m.items,
       summary: m.summary,
+      structuredSummary: m.structuredSummary,
       time: now(),
       by: req.uid,
     })
@@ -1058,12 +1059,22 @@ api.post(root + '/retry-job', async (req, res) => {
 for (const route of ['draft', 'publish'])
   api.post(root + '/' + route, async (req, res) => {
     webOnly(req)
+    const key = req.get('Idempotency-Key')
+    check(!key || key.length <= 200, '请求编号过长')
     const rev = await atomic(async () => {
       const m = await read(req)
       check(m.host === req.uid || chair(m) === req.uid, '无权访问或会议不存在', 404)
+      const requestId = key && hash(req.uid + '|' + m.id + '|' + route + '|' + key)
+      const bodyHash = hash(JSON.stringify(req.body))
+      const prior = requestId && (await get('request', requestId))
+      if (prior) {
+        check(prior.body === bodyHash, '请求编号已用于不同参数', 409)
+        return prior.response.rev
+      }
       check(m.status === 'review', '会议已经发布或正在重新整理', 409)
       check(canReview(m, req.uid), '审核权限已失效', 403)
       await review(m, req.body, route === 'publish', req.uid)
+      if (requestId) await put('request', { id: requestId, mid: m.id, body: bodyHash, response: { rev: m.rev } })
       return m.rev
     })
     res.json({ rev })

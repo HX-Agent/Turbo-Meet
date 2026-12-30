@@ -25,6 +25,7 @@ const { get, all, now, put, db, hash, enqueue } = await import('../server/db.js'
 const { seed } = await import('../server/domain.js')
 const { tick, sweep, remindTasks } = await import('../server/jobs.js')
 const { day, due, rules, parseText } = await import('../server/extract.ts')
+const { structuredSummarySchema } = await import('../server/structured-summary.ts')
 await seed()
 const server = app.listen(0, '127.0.0.1')
 await once(server, 'listening')
@@ -488,6 +489,23 @@ test('项目报告 · 订阅按本人授权自动归档，重复执行不产生�
   await host('reports/subscribe', { project, period, enabled: false })
   assert.equal((await host(url)).subscriptions.length, 0)
 })
+test('F-401 · 结构化摘要带目的、问题状态、结果与遗留证据', async () => {
+  const mid = await make('structured-summary')
+  const structuredDraft = await draft(mid, '会议目的：确认交付范围。\n问题：接口是否仍待联调？\n决定采用方案A。')
+  assert.equal(structuredDraft.structuredSummary.version, 1)
+  assert.equal(structuredDraft.structuredSummary.purpose.text, '确认交付范围')
+  assert.ok(structuredDraft.structuredSummary.problems.length >= 1)
+  assert.ok(structuredDraft.structuredSummary.results.some((item) => item.kind === 'decision'))
+  assert.ok(structuredDraft.structuredSummary.unresolved.length >= 1)
+  assert.doesNotThrow(() => structuredSummarySchema.parse(structuredDraft.structuredSummary))
+  const bad = structuredSummarySchema.parse(structuredDraft.structuredSummary)
+  bad.purpose.refs = ['missing-evidence']
+  await host('meetings/' + mid + '/draft', { ...structuredDraft, structuredSummary: bad }, 400)
+  const idempotency = 'f401-publish-' + mid
+  await request('meetings/' + mid + '/publish', structuredDraft, u, 200, { 'Idempotency-Key': idempotency })
+  await request('meetings/' + mid + '/publish', structuredDraft, u, 200, { 'Idempotency-Key': idempotency })
+})
+
 test('日期、改口、取消、同名和否定', () => {
   assert.equal(due('下周三', '2026-12-14'), '2026-12-23')
   assert.equal(due('明天', '2026-12-31'), '2027-01-01')
