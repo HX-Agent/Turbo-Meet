@@ -286,7 +286,7 @@ function Incoming({ mid }) {
     </section>
   )
 }
-function Layout({ page, arg, m, menu, setMenu }) {
+function Layout({ page, arg, subpage, m, menu, setMenu }) {
   const { uid, meetings, notices, config, tasks, user, setPanel } = useApp()
   const [term, setTerm] = useState('')
   const projects = [...new Set(meetings.map((m) => m.project_id))]
@@ -411,12 +411,14 @@ function Layout({ page, arg, m, menu, setMenu }) {
         </div>
         <main>
           {page === 'meeting' ? (
-            <Meeting key={arg} m={m} />
+            <Meeting key={arg} m={m} from={subpage} />
           ) : ['meetings', 'project', 'search'].includes(page) ? (
             <Library
               key={page + arg}
               project={page === 'project' ? arg : ''}
               search={page === 'search' ? arg : ''}
+              base={page + '/' + encodeURIComponent(arg)}
+              view={subpage}
             />
           ) : page === 'tasks' ? (
             <Tasks key={arg} initial={arg} />
@@ -679,7 +681,7 @@ function App() {
               />
             </Suspense>
           ) : (
-            <Layout page={page} arg={arg} m={m} menu={menu} setMenu={setMenu} />
+            <Layout page={page} arg={arg} subpage={code} m={m} menu={menu} setMenu={setMenu} />
           )}
           {(panel.create || panel.import) && (
             <Create

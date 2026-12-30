@@ -9,6 +9,13 @@ import { connected, destination, externalTask } from './task-port.ts'
 import { readReport, saveReport, subscribe, changeCategory } from './reports.js'
 import { issueView, changeIssue } from './issues.js'
 import { attendance, sampleAttendance, receiveAttendance } from './attendance.js'
+import {
+  applyAttendanceFacts,
+  canViewAttendance,
+  computeImportDigest,
+  computeMonthlyStats,
+  queryMonthlyDetails,
+} from './monthly-attendance.ts'
 import multer from 'multer'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -43,6 +50,7 @@ import {
   notifications,
   markRead,
   meetingsInState,
+  attendanceDocuments,
 } from './db.js'
 import {
   canSign,
@@ -65,6 +73,7 @@ import {
 } from './domain.js'
 import { taskProposalDecisionSchema } from './task-changes.ts'
 import { parseText } from './extract.ts'
+import { day } from './extract.ts'
 import { ask, observe, preview, refreshPreview, stopAgent } from './agent.ts'
 import * as live from './live.js'
 import { convert } from './audio.ts'
@@ -349,6 +358,37 @@ api.use((req, res, next) => {
   check(req.uid, '请重新登录', 401)
   next()
 })
+const monthlyQuery = z.object({
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
+  project: z.string().trim().min(1).max(120).optional(),
+  mid: z.string().trim().min(1).max(120).optional(),
+  status: z.enum(['all', 'verified', 'pending']).default('all'),
+})
+async function monthlySource(uid, { project, mid }) {
+  const [users, documents] = await Promise.all([people(), attendanceDocuments(uid)])
+  const meetings = documents.filter((m) => canViewAttendance(m, uid) && (!project || m.project_id === project))
+  const sessionsByMid = new Map()
+  const mids = meetings.filter((m) => !mid || m.id === mid).map((m) => m.id)
+  for (let n = 0; n < mids.length; n += 300) {
+    const keys = mids.slice(n, n + 300)
+    const where = ' WHERE meeting_id IN (' + keys.map(() => '?').join(',') + ')'
+    for (const row of await db.prepare('SELECT * FROM attendance_sessions' + where).all(...keys)) {
+      if (!sessionsByMid.has(row.meeting_id)) sessionsByMid.set(row.meeting_id, [])
+      sessionsByMid.get(row.meeting_id).push(row)
+    }
+  }
+  return { users, meetings, sessionsByMid }
+}
+function monthlyHandler(compute) {
+  return async (req, res) => {
+    webOnly(req)
+    const { month = day().slice(0, 7), ...filters } = monthlyQuery.parse(req.query)
+    const { meetings, sessionsByMid, users } = await monthlySource(req.uid, filters)
+    res.json(compute(meetings, sessionsByMid, users, { ...filters, uid: req.uid, month }))
+  }
+}
+api.get('/stats/monthly', monthlyHandler(computeMonthlyStats))
+api.get('/stats/monthly/details', monthlyHandler(queryMonthlyDetails))
 api.post('/logout', async (req, res) => {
   await db.prepare('DELETE FROM sessions WHERE hash=?').run(req.key)
   res.clearCookie(cookieName).json({})
@@ -535,6 +575,33 @@ api.post('/reports/subscribe', async (req, res) => {
 api.post(root + '/category', async (req, res) => {
   webOnly(req)
   res.json(await changeCategory(req.uid, req.params.mid, req.body))
+})
+api.post(root + '/attendance-facts', async (req, res) => {
+  webOnly(req)
+  res.json(
+    await atomic(async () => {
+      const m = await host(req)
+      requireRev(m, req.body?.rev)
+      const facts = applyAttendanceFacts(m, req.body, req.uid, await people())
+      const formatTime = (ms) => ms == null
+        ? '待补'
+        : new Date(ms + 28800000).toISOString().slice(0, 16).replace('T', ' ')
+      const details = [
+        req.body.reason.trim(),
+        req.body.actualStartMs !== undefined || req.body.actualEndMs !== undefined
+          ? `实际时间 ${formatTime(facts.actualStartMs)} 至 ${formatTime(facts.actualEndMs)}`
+          : '',
+        facts.manualAttendees.length ? '人工记录 ' + facts.manualAttendees.length + ' 条' : '',
+        facts.sharedDeviceSubjectIds.length ? '共用设备 ' + facts.sharedDeviceSubjectIds.length + ' 个' : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      await audit(m.id, req.uid, '更新出席核实事实', details)
+      m.attendanceFacts = facts
+      await update(m)
+      return { attendanceFacts: facts, rev: m.rev }
+    }),
+  )
 })
 api.get('/issues', async (req, res) => {
   webOnly(req)
@@ -996,6 +1063,7 @@ api.post(root + '/import', webOnlyCheck, file.single('audio'), async (req, res) 
     check(rows.length || req.file, '请提供音频或原文')
     check(rows.length <= 16000 && rows.every((r) => r.text.length < 12000), '原文过长，请按发言分行')
     const tracks = []
+    let importDigest
     if (req.file) {
       if (m.modelPlan?.audio)
         check(req.body.audioConsent === m.modelPlan.audio.ref, '请确认云端音频授权', 403)
@@ -1009,6 +1077,7 @@ api.post(root + '/import', webOnlyCheck, file.single('audio'), async (req, res) 
         ['.flac', 'flac'],
       ]).get(path.extname(req.file.originalname).toLowerCase())
       check(format, '不支持的录音格式')
+      importDigest = await computeImportDigest(text, req.file.path)
       const track = { id: id(), speaker: '导入录音', offset: 0 }
       output = path.join(media, track.id + '.wav')
       try {
@@ -1017,13 +1086,14 @@ api.post(root + '/import', webOnlyCheck, file.single('audio'), async (req, res) 
         check(false, '音频解码失败，请检查文件及长度')
       }
       tracks.push(track)
-    }
+    } else importDigest = await computeImportDigest(text)
     await atomic(async () => {
       const current = await host(req)
       check(!locks.has(m.id) && current.status === 'scheduled', '会议已开始')
       current.rows = rows
       current.media = tracks
       current.imported = true
+      current.importDigest = importDigest
       await audit(
         m.id,
         req.uid,

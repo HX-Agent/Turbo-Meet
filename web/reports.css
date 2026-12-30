@@ -240,6 +240,198 @@
   border-top: 1px solid var(--border);
   font-size: 12px;
 }
+.monthlyStats h1 {
+  font-size: 20px;
+}
+.monthlyBadges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.monthlyBadges span {
+  background: #f0f2ff;
+  color: #4e3cb2;
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-weight: 600;
+}
+.monthlyMetrics {
+  margin-top: 12px;
+}
+.monthlyMetric {
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+}
+.monthlyMetric[aria-pressed='true'] {
+  border-color: var(--purple);
+  box-shadow: 0 0 0 2px #6d5ce71f;
+}
+.monthlyPending {
+  border-color: #ebd3a4;
+}
+.monthlyReasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.monthlyTag {
+  display: inline-block;
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: #f0f2f9;
+  color: #59647e;
+}
+.monthlyTag.warn {
+  background: #fff4e3;
+  color: #9a5b10;
+}
+.monthlyList {
+  margin-top: 8px;
+}
+.monthlyRow {
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.monthlyRowHead {
+  width: 100%;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  border: none;
+  background: none;
+  padding: 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  flex-wrap: wrap;
+}
+.monthlyRowHead b {
+  display: block;
+  color: var(--purple);
+}
+.monthlyRowHead small {
+  display: block;
+  margin-top: 4px;
+}
+.monthlyRowStats {
+  text-align: right;
+}
+.monthlyRowStats em {
+  display: inline-block;
+  font-style: normal;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #e9f6f0;
+  color: #146c53;
+}
+.monthlyRow.pending .monthlyRowStats em {
+  background: #fff4e3;
+  color: #9a5b10;
+}
+.monthlyRowStats small {
+  display: block;
+  margin-top: 4px;
+}
+.monthlyEvidence {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #f7f8fd;
+  font-size: 13px;
+}
+.monthlyEvidenceGrid {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr;
+  gap: 14px;
+}
+.monthlyEvidence ul,
+.monthlyPendingFacts ul {
+  margin: 6px 0;
+  padding-left: 18px;
+  line-height: 1.7;
+}
+.monthlyEvidence small {
+  display: block;
+  color: #59647e;
+  line-height: 1.7;
+}
+.monthlyPendingFacts {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  color: #9a5b10;
+}
+.monthlyExtra {
+  margin-top: 8px;
+}
+.monthlyLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+  color: var(--purple);
+  text-decoration: none;
+}
+.monthlyLink:hover {
+  text-decoration: underline;
+}
+.attendanceVerify {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.attendanceVerifyGroup {
+  margin-top: 12px;
+  font-size: 13px;
+}
+.attendanceVerifyGroup label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  cursor: pointer;
+}
+.attendanceVerifyGroup input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+}
+.attendanceVerifyGroup .row {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.attendanceForm {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+  align-items: end;
+  margin-top: 14px;
+}
+.attendanceForm label,
+.attendanceReason {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+.attendanceForm button {
+  white-space: nowrap;
+}
+@media (max-width: 780px) {
+  .monthlyEvidenceGrid {
+    grid-template-columns: 1fr;
+  }
+  .monthlyRowStats {
+    text-align: left;
+  }
+}
 @media (max-width: 1180px) {
   .reportMetric {
     padding: 14px;

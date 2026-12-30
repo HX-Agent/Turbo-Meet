@@ -836,7 +836,6 @@ function Draft({ m, host, latest, lock, dirty }) {
           <div className="hint">你和会议创建者都可以审核、发布纪要。任一方发布后，纪要即锁定。</div>
         )}
         {m.status === 'published' && <IssuePanel project={m.project_id} meeting={m} />}
-        {host && m.attendance && <Attendance data={m.attendance} />}
         {(host || edit) && !m.purged && !stale && (
           <MeetingAgent
             m={m}
@@ -1432,7 +1431,7 @@ function Draft({ m, host, latest, lock, dirty }) {
     </div>
   )
 }
-export function Meeting({ m }) {
+export function Meeting({ m, from }) {
   const { uid, run, user, config } = useApp()
   const [snapshot, lock] = useState(null)
   useEffect(() => {
@@ -1441,10 +1440,20 @@ export function Meeting({ m }) {
   if (!m) return <Empty>正在加载会议…</Empty>
   const host = m.host === uid
   const local = host || m.permissions?.review ? snapshot : null
+  let monthlyRoute
+  try {
+    const route = decodeURIComponent(from || '')
+    if (/^(meetings|project|search)\/[^/]*\/monthly(-reports)?$/.test(route)) monthlyRoute = route
+  } catch {}
   return (
     <>
       <div className="inline">
-        <button className="icon" title="会议列表" onClick={() => go('meetings')}>
+        <button
+          className="icon"
+          aria-label={monthlyRoute ? '返回月度统计' : '会议列表'}
+          title={monthlyRoute ? '返回月度统计' : '会议列表'}
+          onClick={() => go(monthlyRoute || 'meetings')}
+        >
           <ArrowLeft />
         </button>
         <h1>{m.title}</h1>
@@ -1458,6 +1467,9 @@ export function Meeting({ m }) {
           </>
         )}
       </p>
+      {host && !m.example && !m.purged && ['published', 'review', 'failed'].includes(m.status) && (
+        <Attendance meeting={m} />
+      )}
       {['scheduled', 'live'].includes(m.status) ? (
         <Lobby key={m.id} m={m} host={host} />
       ) : m.status === 'published' || m.permissions?.review || (host && local) ? (

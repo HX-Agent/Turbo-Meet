@@ -139,6 +139,7 @@ export async function listFor(uid, query = {}) {
       cohosts,
       reviewer,
       speakerReview,
+      attendanceFacts,
       ...meta
     } = m
     const show = m.host === uid || m.status === 'published'
@@ -181,7 +182,7 @@ export async function listFor(uid, query = {}) {
   return out.sort((a, b) => b.start - a.start)
 }
 export async function detail(m, uid, agent = false) {
-  const { guest, blocked, context, cohosts, reviewer, speakerReview, ...dto } = m
+  const { guest, blocked, context, cohosts, reviewer, speakerReview, attendanceFacts, ...dto } = m
   if (['scheduled', 'live', 'review'].includes(m.status))
     dto.pendingFollowups = await listFollowups(m.project_id, uid, m.id)
   dto.structuredSummary =
@@ -195,6 +196,7 @@ export async function detail(m, uid, agent = false) {
   if (m.host === uid)
     return {
       ...dto,
+      ...(agent ? {} : { attendanceFacts }),
       guestExpiry: guest?.expires,
       context,
       taskOptions: await prior(m),

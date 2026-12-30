@@ -10,6 +10,7 @@ import {
   Clock3,
   ListChecks,
   MessagesSquare,
+  BarChart3,
 } from 'lucide-react'
 import { api, day, fmt, stateNames, useApp, Empty } from './common'
 import './reports.css'
@@ -192,7 +193,7 @@ function SourceList({ section, report, update }) {
   ))
 }
 
-export default function ProjectReports({ project, back }) {
+export default function ProjectReports({ project, back, monthly }) {
   const { run, toast, busy, meetings, tasks, uid } = useApp()
   const [period, setPeriod] = useState('month'),
     [date, setDate] = useState(day()),
@@ -274,6 +275,10 @@ export default function ProjectReports({ project, back }) {
           <span className="muted">{project}</span>
         </div>
         <div className="inline">
+          <button onClick={monthly}>
+            <BarChart3 />
+            月度投入统计
+          </button>
           <button
             disabled={!report || busy}
             onClick={() => exportText({ ...report, current, prior: previous }, type)}

@@ -75,7 +75,7 @@ if (enabled) await prepareDatabase()
 
 test('PostgreSQL · 迁移、事务回滚、会议子表、并发版本和任务事件', { skip: !enabled }, async () => {
   const { db, get, put } = dbModule
-  const { transaction, userTasks, listDocuments } = postgresModule
+  const { transaction, userTasks, listDocuments, attendanceDocuments } = postgresModule
   const users = [
     { id: 'pg-u1', name: 'PG主持人', admin: false, aliases: [], department: '' },
     { id: 'pg-u2', name: 'PG成员', admin: false, aliases: [], department: '' },
@@ -104,7 +104,7 @@ test('PostgreSQL · 迁移、事务回滚、会议子表、并发版本和任务
     rsvp: {},
     blocked: [],
     guest: null,
-    media: [{ id: 'pg-track', speaker: 'PG主持人', offset: 0 }],
+    media: [{ id: 'pg-track', speaker: 'PG主持人', offset: 0, uid: 'pg-u1' }],
     rows: [{ id: 'pg-segment', track: 'pg-track', at: 0, speaker: 'PG主持人', text: '会议原文', source: 'audio' }],
     items: [],
     summary: '会议摘要',
@@ -117,6 +117,15 @@ test('PostgreSQL · 迁移、事务回滚、会议子表、并发版本和任务
   const first = await get('meeting', meeting.id)
   const second = await get('meeting', meeting.id)
   first.summary = '第一次更新'
+  const started = Date.parse('2026-03-10T09:00:00+08:00')
+  first.attendanceFacts = {
+    actualStartMs: started,
+    actualEndMs: started + 3600000,
+    sharedDeviceSubjectIds: ['pg-u1'],
+    manualAttendees: [{ uid: 'pg-u1', status: 'verified', by: 'pg-u1', at: started, reason: '核实现场签到' }],
+    history: [{ at: started, by: 'pg-u1', action: 'verify_attendee', reason: '核实现场签到', uid: 'pg-u1' }],
+  }
+  first.speakerReview = { version: 1, sharedTrackIds: ['pg-track'], roles: [], segments: {}, history: [] }
   await put('meeting', first)
   second.summary = '过期更新'
   await assert.rejects(put('meeting', second), (error) => error.status === 409)
@@ -140,7 +149,6 @@ test('PostgreSQL · 迁移、事务回滚、会议子表、并发版本和任务
   assert.equal(documents.length, 1)
   assert.equal(documents[0].summary, '第一次更新')
   assert.equal(documents[0].matched, true)
-
   const { applySpeakerReview } = await import('../server/speaker-review.ts')
   const beforeReview = await get('meeting', meeting.id)
   const review = await applySpeakerReview(
@@ -208,6 +216,32 @@ test('PostgreSQL · 迁移、事务回滚、会议子表、并发版本和任务
   const acked = await get('task_delivery', deliveryId)
   assert.equal(acked.status, 'acknowledged')
   assert.ok(acked.acknowledgedAt > 0)
+  assert.equal(Object.hasOwn(documents[0], 'attendanceFacts'), false)
+  const { facts } = await db.prepare("SELECT body->'attendanceFacts' AS facts FROM meetings WHERE id=?").get(meeting.id)
+  assert.deepEqual(facts, first.attendanceFacts)
+  assert.deepEqual((await get('meeting', meeting.id)).attendanceFacts, first.attendanceFacts)
+  const [candidate] = await attendanceDocuments('pg-u1')
+  assert.deepEqual(candidate.attendanceFacts, first.attendanceFacts)
+  assert.equal(candidate.media[0].uid, 'pg-u1')
+  assert.deepEqual(await attendanceDocuments('pg-u2'), [])
+  await db.prepare('INSERT INTO attendance_sessions(meeting_id,sid,subject_id,joined_ms,left_ms) VALUES(?,?,?,?,?)')
+    .run(meeting.id, 'pg-session', 'pg-u2', started, started + 3600000)
+  const sessions = await db.prepare('SELECT * FROM attendance_sessions WHERE meeting_id=?').all(meeting.id)
+  assert.equal(typeof sessions[0].joined_ms, 'string')
+  const { queryMonthlyDetails } = await import('../server/monthly-attendance.ts')
+  const result = queryMonthlyDetails([candidate], new Map([[meeting.id, sessions]]), users, { uid: 'pg-u1', month: '2026-03' })
+  assert.equal(result.verified.participantVisits, 2)
+  assert.deepEqual(result.rows[0].verifiedFacts.map(({ uid, source }) => ({ uid, source })), [
+    { uid: 'pg-u1', source: 'manual' },
+    { uid: 'pg-u2', source: 'attendance_sessions' },
+  ])
+  const published = await get('meeting', meeting.id)
+  published.status = 'published'
+  await put('meeting', published)
+  assert.equal((await attendanceDocuments('pg-u2')).length, 1)
+  published.blocked = ['pg-u2']
+  await put('meeting', published)
+  assert.deepEqual(await attendanceDocuments('pg-u2'), [])
 })
 
 test('PostgreSQL · F-402 待确认事项稳定保存和读取', { skip: !enabled }, async () => {
