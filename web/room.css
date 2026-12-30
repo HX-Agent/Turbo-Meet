@@ -8,7 +8,7 @@
 .gridArea {
   flex: 1;
   min-height: 0;
-  padding: 5px;
+  padding: 10px 12px 6px;
 }
 .spotlight {
   height: 100%;
@@ -20,16 +20,217 @@
   display: flex;
   gap: 8px;
   overflow: auto;
-  height: 120px;
+  height: 126px;
 }
 .film .lk-participant-tile {
-  min-width: 170px;
+  min-width: 176px;
   max-width: 240px;
 }
+/* 未开摄像头时的居中姓名卡片 */
+.stage .lk-participant-tile {
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: radial-gradient(circle at 50% 38%, #26294a 0%, #17192d 70%, #121423 100%);
+}
+.camOffCard {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+  text-align: center;
+}
+.camOffAvatar {
+  width: 78px;
+  height: 78px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #635bff, #8b5cf6);
+  color: #fff;
+  font-size: 26px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  letter-spacing: 1px;
+  box-shadow: 0 8px 24px rgba(99, 91, 255, 0.35), 0 0 0 4px rgba(255, 255, 255, 0.08);
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+.camOffCard.speaking .camOffAvatar {
+  box-shadow: 0 0 0 4px rgba(94, 234, 212, 0.85), 0 0 28px rgba(94, 234, 212, 0.4);
+  transform: scale(1.03);
+}
+.camOffName {
+  color: #f8fafc;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+.camOffMeta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.camOffMeta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+}
+.camOffMeta .micOn {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+}
+.camOffMeta .micOff {
+  color: #fda4af;
+}
+.film .camOffCard {
+  gap: 6px;
+  padding: 8px;
+}
+.film .camOffAvatar {
+  width: 42px;
+  height: 42px;
+  font-size: 15px;
+}
+.film .camOffName {
+  font-size: 13px;
+}
+.film .camOffMeta {
+  display: none;
+}
+.tileTag {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: rgba(15, 17, 26, 0.72);
+  color: #f1f5f9;
+  font-size: 12px;
+  backdrop-filter: blur(6px);
+}
+.tileTag .mutedIcon {
+  color: #fb7185;
+}
+/* 电影式屏幕中下方实时字幕 */
+.movieCaptionWrap {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  bottom: 78px;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 5;
+}
+.movieCaption {
+  pointer-events: auto;
+  position: relative;
+  max-width: min(760px, 94%);
+  min-width: 280px;
+  padding: 10px 36px 10px 18px;
+  border-radius: 12px;
+  background: rgba(11, 13, 22, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  text-align: center;
+}
+.captionClose {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.65);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.captionClose:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.movieCaptionLine {
+  margin: 2px 0;
+  line-height: 1.5;
+  font-size: 16px;
+  color: #ffffff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+.movieCaptionLine:not(:last-child) {
+  opacity: 0.72;
+  font-size: 14px;
+}
+.movieCaptionSpeaker {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: rgba(124, 92, 255, 0.42);
+  color: #e9e4ff;
+  font-size: 12px;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+.movieCaptionEmpty {
+  margin: 0;
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+/* 底部统一控制栏 */
+.stage .lk-control-bar {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 10px 14px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.stage .lk-control-bar button:hover {
+  color: white;
+}
+.stage .lk-control-bar .lk-button {
+  border: none;
+  position: relative;
+}
+.stage .lk-control-bar .lk-button.active {
+  background: #5b4df5;
+  color: #ffffff;
+}
+.stage .lk-control-bar .lk-button.active:hover {
+  background: #6c5ff7;
+}
+.ctrlBadge {
+  font-style: normal;
+  background: #ef4444;
+  color: #fff;
+  border-radius: 999px;
+  font-size: 11px;
+  padding: 1px 6px;
+  margin-left: 2px;
+}
+
 .liveChat {
   position: absolute;
-  bottom: 88px;
-  right: 12px;
+  bottom: 84px;
+  right: 16px;
   color: var(--ink);
   background: #fff;
   padding: 16px;
@@ -37,32 +238,400 @@
   width: min(330px, 92%);
   display: flex;
   flex-direction: column;
-  height: 60%;
-  box-shadow: 0 3px 18px #0003;
+  height: 58%;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+  z-index: 6;
 }
 .chatScroll {
   flex: 1;
   overflow: auto;
 }
 .rtcStatus {
-  padding: 12px;
+  padding: 10px;
   text-align: center;
   color: #ffdfaf;
 }
-.stage .lk-participant-placeholder {
-  background: linear-gradient(145deg, #272847, #1a1b2c);
+
+/* 右侧浅色白底栏：顶部切换 + 三段式不截断布局 */
+.roomSide {
+  color: var(--ink);
+  background: #ffffff;
+  width: 372px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  border-left: 1px solid #e5e7eb;
+  z-index: 7;
 }
-.stage .lk-participant-placeholder svg {
-  max-width: 35%;
-  max-height: 35%;
-  opacity: 0.74;
-  color: #b3aceb;
+.sideTabsHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid #edf0f7;
+  background: #fafbff;
+  flex: none;
 }
-.stage .lk-control-bar button:hover {
-  color: white;
+.sideTabs {
+  display: flex;
+  gap: 6px;
+  flex: 1;
 }
-.stage .lk-control-bar .lk-button {
+.sideTabs button {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #5b6278;
+  font-size: 13px;
+  font-weight: 500;
+}
+.sideTabs button.on {
+  background: #f1eeff;
+  border-color: #dcd6fd;
+  color: #4c37b8;
+  font-weight: 600;
+}
+.sideClose {
+  flex: none;
+  color: #6b7280;
+}
+.sideBody {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* AI 纪要与字幕三段式 */
+.aiPanelStack {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  gap: 10px;
+  overflow: hidden;
+}
+.roomCard {
+  background: #ffffff;
+  border: 1px solid #e8eaf3;
+  border-radius: 12px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.roomCardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: none;
+}
+.roomCardTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #3b2d92;
+  font-size: 14px;
+}
+.roomSubBadge {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #4f46e5;
+}
+.compactBtn {
+  padding: 2px 6px;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.roomMetaLine {
+  color: #6b7280;
+  font-size: 12px;
+  margin-top: 3px;
+  flex: none;
+}
+.roomCompactWarn {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+.roomSummaryCard {
+  flex: 0 1 34%;
+  max-height: 36%;
+  background: linear-gradient(180deg, #faf9ff 0%, #ffffff 100%);
+  border-color: #e2dcfe;
+}
+.roomSummaryBody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin-top: 8px;
+  padding-right: 2px;
+}
+.roomSummaryText {
+  margin: 0 0 6px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #1f2937;
+}
+.roomSide .agentEntry,
+.roomSide .agentSource button {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid #e6e8f2;
+  border-radius: 0;
+  padding: 7px 2px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #1f2937;
+}
+.roomSide .agentEntry:hover,
+.roomSide .agentSource button:hover {
+  background: #f5f3ff;
+}
+.roomSide .agentEntry small,
+.roomSide .agentSource small {
+  display: block;
+  margin-top: 2px;
+  color: #604ec4;
+  font-size: 11.5px;
+}
+.roomSide .agentEntry b {
+  color: #5b4df5;
+  font-weight: 600;
+}
+.roomSide .agentSource {
+  border-top: 0;
+}
+.roomSide .agentAnswer p {
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 4px 0 6px;
+}
+.roomModelOps {
+  margin-top: 6px;
+}
+.roomMutedEmpty {
+  margin: 4px 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #848ca2;
+}
+
+/* 中间 AI 问答（上问下答） */
+.roomQaCard {
+  flex: 1 1 0;
+  min-height: 0;
+  gap: 8px;
+}
+.roomQuickRow {
+  flex: none;
+  gap: 5px;
+}
+.roomQuickRow button {
+  padding: 3px 9px;
+  font-size: 11.5px;
+}
+.roomQaForm {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+.roomQaForm input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.roomQaForm button {
+  padding: 8px 11px;
+  flex: none;
+}
+.roomCloudCheck {
+  margin: 0;
+  font-size: 12px;
+  flex: none;
+}
+.roomQaAnswer {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 2px;
+}
+.roomQaAnswer .agentAnswer {
+  margin: 0;
+}
+.qaAsked {
+  display: block;
+  color: #5b4df5;
+  font-weight: 500;
+  margin: 4px 0;
+}
+
+/* 最下方实时字幕（默认折叠） */
+.roomCaptionDrawer {
+  flex: none;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: #f8fafc;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.roomCaptionDrawer.open {
+  max-height: 36%;
+}
+.captionDrawerBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px;
+}
+.captionDrawerToggle {
+  flex: 1;
   border: none;
+  background: transparent;
+  padding: 2px 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  color: #1f2937;
+  font-size: 13px;
+}
+.captionCount {
+  font-size: 11.5px;
+  color: #6b7280;
+  font-weight: 400;
+}
+.captionPinBtn {
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  color: #4b5563;
+  font-size: 11.5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+.captionPinBtn.on {
+  border-color: #5b4df5;
+  background: #f1eeff;
+  color: #4c37b8;
+  font-weight: 600;
+}
+.captionDrawerBody {
+  border-top: 1px solid #e5e7eb;
+  background: #ffffff;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow: hidden;
+}
+.roomQuickNote {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+.roomQuickNote input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 9px;
+  font-size: 12.5px;
+}
+.roomQuickNote button {
+  padding: 6px 10px;
+  font-size: 12.5px;
+  flex: none;
+}
+.captionList {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  max-height: 180px;
+}
+.captionLine {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  border-bottom: 1px solid #f1f5f9;
+}
+.captionLine.active {
+  background: #f1eeff;
+}
+.captionLine small {
+  display: block;
+  color: #6b7280;
+  font-size: 11px;
+  margin-bottom: 2px;
+}
+.roomNoteLeftover {
+  padding: 8px 10px;
+  border-top: 1px solid #e5e7eb;
+  background: #fffbeb;
+}
+
+/* 成员页签 */
+.membersStack {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px;
+  gap: 10px;
+}
+.membersTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: none;
+}
+.membersList {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.memberStatic {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .roomSide {
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: min(360px, 92vw);
+    height: 100%;
+    box-shadow: -6px 0 24px rgba(0, 0, 0, 0.35);
+  }
 }
 @media (max-width: 750px) {
   .lk-control-bar button span {
@@ -73,5 +642,11 @@
   }
   .stage .lk-control-bar .lk-button {
     padding: 9px;
+  }
+  .movieCaptionWrap {
+    bottom: 68px;
+  }
+  .movieCaptionLine {
+    font-size: 14px;
   }
 }

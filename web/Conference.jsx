@@ -3,6 +3,7 @@ import { Track } from 'livekit-client'
 import {
   GridLayout,
   ParticipantTile,
+  VideoTrack,
   RoomAudioRenderer,
   TrackToggle,
   MediaDeviceMenu,
@@ -10,18 +11,93 @@ import {
   useCreateLayoutContext,
   usePinnedTracks,
   useTracks,
+  useParticipants,
   StartAudio,
   useChat,
   useConnectionState,
   useLocalParticipant,
+  useMaybeTrackRefContext,
 } from '@livekit/components-react'
-import { MessageSquareText, PanelLeftClose } from 'lucide-react'
+import {
+  MessageSquareText,
+  PanelLeftClose,
+  Captions,
+  Users,
+  Sparkles,
+  Mic,
+  MicOff,
+  VideoOff,
+  X,
+} from 'lucide-react'
 import { useApp } from './common'
+
 const { Camera, ScreenShare, Microphone } = Track.Source
-export default function Conference() {
+
+function initials(name = '') {
+  const s = String(name).trim()
+  if (!s) return '员'
+  return s.length <= 2 ? s : s.slice(-2)
+}
+
+function Tile({ trackRef: propTrackRef }) {
+  const ctxTrackRef = useMaybeTrackRefContext()
+  const trackRef = propTrackRef || ctxTrackRef
+  if (!trackRef?.participant) return null
+  const p = trackRef.participant
+  const isScreen = trackRef.source === ScreenShare
+  const pub = trackRef.publication
+  const hasVideo = isScreen
+    ? !!pub?.track && !pub.isMuted
+    : !!pub?.track && !pub.isMuted && p.isCameraEnabled
+  const micOn = p.isMicrophoneEnabled
+  const speaking = p.isSpeaking
+  const label = p.name || p.identity
+
+  return (
+    <ParticipantTile trackRef={trackRef} className={hasVideo ? 'hasVideoTile' : 'camOffTile'}>
+      {hasVideo ? (
+        <VideoTrack trackRef={trackRef} />
+      ) : (
+        <div className={'camOffCard' + (speaking ? ' speaking' : '')}>
+          <div className="camOffAvatar" aria-hidden="true">
+            {initials(label)}
+          </div>
+          <div className="camOffName">{label}</div>
+          <div className="camOffMeta">
+            <span className={micOn ? 'micOn' : 'micOff'}>
+              {micOn ? <Mic size={13} /> : <MicOff size={13} />}
+              {micOn ? (speaking ? '正在发言' : '麦克风已开') : '已静音'}
+            </span>
+            <span className="camBadge">
+              <VideoOff size={13} />
+              未开启摄像头
+            </span>
+          </div>
+        </div>
+      )}
+      <div className="tileTag">
+        {micOn ? <Mic size={12} /> : <MicOff size={12} className="mutedIcon" />}
+        <span>
+          {label}
+          {isScreen ? ' · 屏幕共享' : p.isLocal ? ' · 我' : ''}
+        </span>
+      </div>
+    </ParticipantTile>
+  )
+}
+
+export default function Conference({
+  rows = [],
+  captionsOn = false,
+  onToggleCaptions,
+  sideTab = '',
+  onSelectSide,
+  hasSide = false,
+}) {
   const { toast } = useApp()
   const state = useConnectionState()
   const layout = useCreateLayoutContext()
+  const participants = useParticipants()
   const tracks = useTracks([
     { source: Camera, withPlaceholder: true },
     { source: ScreenShare, withPlaceholder: false },
@@ -40,6 +116,9 @@ export default function Conference() {
     if (open) setSeen(chatMessages.length)
   }, [open, chatMessages.length])
   const error = () => toast('无法启用设备，请检查浏览器授权和系统设置')
+  const latestCaptions = rows.slice(-2)
+  const unreadChat = chatMessages.length > seen ? chatMessages.length - seen : 0
+
   return (
     <LayoutContextProvider value={layout}>
       <div className="videoArea">
@@ -49,23 +128,50 @@ export default function Conference() {
         <div className="gridArea">
           {active ? (
             <div className="spotlight">
-              <ParticipantTile trackRef={active} />
+              <Tile trackRef={active} />
               {tracks.length > 1 && (
                 <div className="film">
                   {tracks
                     .filter((t) => t !== active)
                     .map((t) => (
-                      <ParticipantTile trackRef={t} key={t.participant.identity + t.source} />
+                      <Tile trackRef={t} key={t.participant.identity + t.source} />
                     ))}
                 </div>
               )}
             </div>
           ) : (
             <GridLayout tracks={tracks}>
-              <ParticipantTile />
+              <Tile />
             </GridLayout>
           )}
         </div>
+
+        {captionsOn && (
+          <div className="movieCaptionWrap" role="region" aria-live="polite" aria-label="电影式实时字幕">
+            <div className="movieCaption">
+              <button
+                type="button"
+                className="captionClose"
+                title="隐藏屏幕字幕"
+                aria-label="隐藏屏幕字幕"
+                onClick={onToggleCaptions}
+              >
+                <X size={14} />
+              </button>
+              {latestCaptions.length ? (
+                latestCaptions.map((r) => (
+                  <p key={r.id} className="movieCaptionLine">
+                    <span className="movieCaptionSpeaker">{r.speaker}</span>
+                    <span className="movieCaptionText">{r.text}</span>
+                  </p>
+                ))
+              ) : (
+                <p className="movieCaptionEmpty">实时字幕已开启 · 等待发言或主持人笔记…</p>
+              )}
+            </div>
+          </div>
+        )}
+
         <div className="lk-control-bar">
           <div className="lk-button-group">
             <TrackToggle source={Microphone} onDeviceError={error} title="麦克风">
@@ -88,13 +194,56 @@ export default function Conference() {
               <span>{isScreenShareEnabled ? '停止共享' : '共享屏幕'}</span>
             </TrackToggle>
           )}
-          <button title="聊天" className="lk-button" onClick={() => setOpen(!open)}>
-            <MessageSquareText />
+          {hasSide && (
+            <button
+              type="button"
+              title={captionsOn ? '关闭屏幕字幕' : '开启屏幕字幕'}
+              aria-pressed={captionsOn}
+              className={'lk-button' + (captionsOn ? ' active' : '')}
+              onClick={onToggleCaptions}
+            >
+              <Captions size={18} />
+              <span>字幕</span>
+            </button>
+          )}
+          {hasSide && (
+            <button
+              type="button"
+              title="参会成员"
+              aria-pressed={sideTab === 'members'}
+              className={'lk-button' + (sideTab === 'members' ? ' active' : '')}
+              onClick={() => onSelectSide('members')}
+            >
+              <Users size={18} />
+              <span>成员 ({participants.length})</span>
+            </button>
+          )}
+          <button
+            type="button"
+            title="聊天"
+            aria-pressed={open}
+            className={'lk-button' + (open ? ' active' : '')}
+            onClick={() => setOpen(!open)}
+          >
+            <MessageSquareText size={18} />
             <span>聊天</span>
-            {chatMessages.length > seen && chatMessages.length - seen}
+            {unreadChat > 0 && <em className="ctrlBadge">{unreadChat}</em>}
           </button>
+          {hasSide && (
+            <button
+              type="button"
+              title="AI 纪要与字幕"
+              aria-pressed={sideTab === 'ai'}
+              className={'lk-button' + (sideTab === 'ai' ? ' active' : '')}
+              onClick={() => onSelectSide('ai')}
+            >
+              <Sparkles size={18} />
+              <span>AI 纪要</span>
+            </button>
+          )}
           <StartAudio label="开启声音" />
         </div>
+
         {open && (
           <div className="liveChat">
             <div className="row">

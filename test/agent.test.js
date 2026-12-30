@@ -129,7 +129,7 @@ test('参会人可邀请内部同事，旧授权不再生效，只有当前主�
   await role('transfer', 'u0', 0, member, 403)
   await role('transfer', 'guest-123', 0, auth, 400)
   await request(mid, '/note', { text: '没有权限' }, member, 404)
-  await request(mid, '/agent/ask', { question: '最近' }, member, 404)
+  await request(mid, '/agent/preview', {}, member, 404)
   await request(mid, '/moderate', { op: 'mute', uid: 'u0' }, member, 404)
   await request(mid, '/end', {}, member, 404)
   const transfer = (roleRev, online) =>
@@ -232,14 +232,18 @@ test('助手机密性、引用、手工确认、事实与同一审批不重复�
   const id = await start()
   await note(id, '预算为45万元。决定启动试点。李工明天提交清单。')
   const ref = get('meeting', id).rows[0].id
+  const outsider = { cookie: 'ameet=' + (await userToken('u3')) }
   for (const [h, s] of [
-    [member, 404],
+    [outsider, 404],
     [token, 403],
     [{}, 401],
   ]) {
     await request(id, '/agent/ask', { question: '谁负责' }, h, s)
     await request(id, '/agent/preview', {}, h, s)
   }
+  await request(id, '/agent/preview', {}, member, 404)
+  const memberAsk = await request(id, '/agent/ask', { question: '预算是多少' }, member)
+  assert.deepEqual(memberAsk.refs, [ref])
   await ask(id, '预算', true, 403)
   const result = await ask(id, '预算是多少')
   assert.deepEqual(result.refs, [ref])
@@ -247,7 +251,10 @@ test('助手机密性、引用、手工确认、事实与同一审批不重复�
   assert.equal(log.length, 0)
   const p = await refresh(id)
   assert.ok(p.analysis.items.some((i) => i.kind === 'fact'))
-  assert.equal((await request(id, '', undefined, member)).preview, undefined)
+  const memberLive = await request(id, '', undefined, member)
+  assert.equal(memberLive.rows.length, 1)
+  assert.ok(memberLive.preview?.analysis?.items?.some((i) => i.kind === 'fact'))
+  assert.equal((await request(id, '/preview', undefined, member)).through, 1)
   assert.equal((await request(id, '', undefined, token)).preview, undefined)
   assert.equal(JSON.stringify(all('audit')).includes('预算是多少'), false)
   assert.equal(get('meeting', id).preview, undefined)
