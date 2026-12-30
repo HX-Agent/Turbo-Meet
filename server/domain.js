@@ -580,6 +580,7 @@ export const draftSchema = z.object({
         title: z.string().trim().min(1).max(500),
         reason: z.string().trim().max(1000).default(''),
         owner: z.string().max(120).default(''),
+        ownerConfirmed: z.boolean().optional(),
         due: z.string().max(10).default(''),
         target: z.string().max(120).default(''),
         refs: ids.default([]),
@@ -607,7 +608,10 @@ export async function review(m, body, publish, actor = m.host) {
       '结构化摘要基于旧版本，请重新生成后再保存',
       409,
     )
-    structuredSummary = m.structuredSummary
+    structuredSummary = {
+      ...m.structuredSummary,
+      source: { ...m.structuredSummary.source, revision: m.rev },
+    }
   }
   check(structuredSummary.source.revision === m.rev, '结构化摘要基于旧版本，请重新生成后再保存', 409)
   validateStructuredEvidence(structuredSummary, new Set(m.rows.map((r) => r.id)), publish)
@@ -633,6 +637,10 @@ export async function review(m, body, publish, actor = m.host) {
     item.refs = [...new Set(item.refs)]
     const before = m.items.find((i) => i.id === item.id)
     check(!before || before.kind === item.kind, '不能更改已有条目的类型')
+    const ownerConfirmed = item.kind === 'task' && item.owner &&
+      (item.ownerConfirmed || item.owner !== before?.owner || before?.ownerConfirmed)
+    delete item.ownerConfirmed
+    if (ownerConfirmed) item.ownerConfirmed = true
     const manual = item.manual && (!before || before.manual)
     delete item.manual
     if (!item.refs.length && manual && item.kind !== 'decision') {
@@ -671,7 +679,7 @@ export async function review(m, body, publish, actor = m.host) {
       const last = m.rows.findLast((row) => item.refs.includes(row.id))
       const named = last ? namedTaskOwner(item.title, last.text, directory, item.refs.flatMap(evidence.deviceTracks)) : ''
       const beforeOwner = m.items.find((i) => i.id === item.id)?.owner
-      const confirmed = item.owner && item.owner !== beforeOwner
+      const confirmed = item.owner && (item.ownerConfirmed || item.owner !== beforeOwner)
       check(item.owner && !disabled.has(item.owner) && (confirmed || named === item.owner), '任务引用未核实的共麦原文，请明确选择有效目录负责人，或暂缓此项')
     }
     check(item.owner && item.due, '任务缺少负责人或截止日期，请补齐或暂缓')
