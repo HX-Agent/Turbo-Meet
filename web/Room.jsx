@@ -3,6 +3,7 @@ import { Handoff, canTakeOver } from './Roles'
 import { LiveKitRoom, useParticipants } from '@livekit/components-react'
 import VideoConference from './Conference'
 import MeetingAgent from './MeetingAgent'
+import SoloIdleGuard from './SoloIdleGuard'
 import '@livekit/components-styles'
 import './room.css'
 import { MicOff, UserMinus, UserPlus, PanelRight } from 'lucide-react'
@@ -208,6 +209,7 @@ export default function Room({ room, m, leave }) {
           <VideoConference />
         </div>
         {hasSide && <Side m={m} hidden={!side} note={note} setNote={setNote} choose={choose} />}
+        <SoloIdleGuard m={m} host={host} leave={leave} />
         {host && handoff !== null && (
           <Handoff m={m} initial={handoff} close={() => choose(null)} leave={leave} end={end} dirty={dirty} />
         )}

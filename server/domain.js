@@ -236,13 +236,27 @@ export async function cancelledPrior(m) {
     (t) => t.project_id === m.project_id && t.status === 'cancelled',
   )
 }
-export async function setProcessing(m) {
+export async function setProcessing(m, endedAt) {
+  const currentNow = now()
+  const floor = m.started || 0
+  const actualEnd =
+    endedAt != null && Number.isFinite(Number(endedAt))
+      ? Math.max(floor, Math.min(currentNow, Math.round(Number(endedAt))))
+      : currentNow
   m.status = 'processing'
-  m.ended = now()
-  m.expires = now() + cfg.days * 86400000
+  m.ended = actualEnd
+  m.expires = currentNow + cfg.days * 86400000
   await update(m)
   await enqueue(m.id, 'analysis', { rev: m.rev })
   await emit(m.id, 'meeting.ended')
+}
+export async function cancelLiveMeeting(m, actor, reason) {
+  m.status = 'cancelled'
+  delete m.ended
+  await update(m)
+  await audit(m.id, actor, reason)
+  await notice(m.host, m.id, '会议已自动取消（无人参会且无记录） · ' + m.title)
+  await emit(m.id, 'meeting.cancelled')
 }
 export async function resolveItem(m, input) {
   const { item_id, reason, rev, reopen } = z

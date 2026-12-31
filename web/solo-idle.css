@@ -1,0 +1,43 @@
+.soloIdleOverlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 17, 26, 0.62);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 30;
+}
+.soloIdleCard {
+  width: min(420px, 100%);
+  background: #ffffff;
+  color: var(--ink);
+  border-radius: 16px;
+  padding: 20px 22px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.32);
+  display: grid;
+  gap: 12px;
+}
+.soloIdleHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #4c37b8;
+}
+.soloIdleHead h3 {
+  margin: 0;
+  font-size: 16px;
+}
+.soloIdleCard p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #374151;
+}
+.soloIdleActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
