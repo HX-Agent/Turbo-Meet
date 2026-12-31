@@ -1,5 +1,6 @@
 import { References, Decision, Attendance } from './ReviewDetails'
 import { SpeakerReview } from './SpeakerReview'
+import { mergeDraftOntoLatest } from './draft-merge'
 import DeviceCheck from './DeviceCheck'
 import { IssuePanel } from './Issues'
 import React, { useState, useRef, useEffect, useMemo } from 'react'
@@ -600,7 +601,8 @@ function Draft({ m, host, latest, lock, dirty }) {
     [focus, setFocus] = useState([]),
     [confirming, setConfirming] = useState(false),
     [previewData, setPreviewData] = useState(null),
-    [publishError, setPublishError] = useState('')
+    [publishError, setPublishError] = useState(''),
+    [rebasing, setRebasing] = useState(false)
   const publishKey = useRef(crypto.randomUUID())
   useEffect(() => {
     if (m.status !== 'published') return
@@ -629,15 +631,7 @@ function Draft({ m, host, latest, lock, dirty }) {
   const changes = items.filter((i) => i.kind === 'task' && i.state === 'include')
   const restricted =
     !host && changes.some((i) => i.target && (i.owner !== uid || !open.some((t) => t.id === i.target)))
-  const stale = dirty && (
-    latest.status !== 'review' ||
-    (m.rev !== latest.rev && (
-      m.summary !== latest.summary ||
-      JSON.stringify(m.items) !== JSON.stringify(latest.items) ||
-      JSON.stringify(m.rows) !== JSON.stringify(latest.rows) ||
-      m.taskRoute?.key !== latest.taskRoute?.key
-    ))
-  )
+  const stale = dirty && (latest.status !== 'review' || m.rev !== latest.rev)
   const speakerByRow = useMemo(
     () => new Map((latest.speakerView?.segments || []).map((s) => [s.segmentId, s])),
     [latest.speakerView],
@@ -691,6 +685,7 @@ function Draft({ m, host, latest, lock, dirty }) {
   }
   useLeaveGuard(dirty)
   const editGuard = busy || stale
+  const canMerge = latest.status === 'review' && (host || !!latest.permissions?.review)
   const patch = (id, obj) => {
     mark()
     setItems((old) =>
@@ -784,6 +779,136 @@ function Draft({ m, host, latest, lock, dirty }) {
       if (publish) setPublishError(e?.message || '发布失败，草稿内容已保留，可修正后重试')
     }
   }
+  const mergeBase = () =>
+    m._mergeBase || {
+      summary: m.summary || '',
+      items: m.items || [],
+      structuredSummary: m.structuredSummary,
+      taskChanges: m.taskChangeSuggestions || [],
+    }
+  async function rebaseAndSave() {
+    if (rebasing) return
+    setPublishError('')
+    const merged = mergeDraftOntoLatest(
+      mergeBase(),
+      { summary, items, structuredSummary, taskChanges },
+      latest,
+    )
+    const mergedSnapshot = {
+      ...latest,
+      summary: merged.summary,
+      items: merged.items,
+      structuredSummary: merged.structuredSummary,
+      taskChangeSuggestions: merged.taskChanges,
+      rev: latest.rev,
+      _rebased: true,
+      _mergeBase: {
+        summary: latest.summary || '',
+        items: latest.items || [],
+        structuredSummary: latest.structuredSummary,
+        taskChanges: latest.taskChangeSuggestions || [],
+      },
+    }
+    setRebasing(true)
+    try {
+      const result = await api('meetings/' + m.id + '/draft', {
+        rev: latest.rev,
+        taskRoute: latest.taskRoute ?? m.taskRoute,
+        summary: merged.summary,
+        items: merged.items,
+        structuredSummary: merged.structuredSummary,
+        taskChanges: merged.taskChanges,
+      })
+      lock(null)
+      setConfirming(false)
+      setPreviewData(null)
+      publishKey.current = crypto.randomUUID()
+      toast('已合并最新版并保存为第 ' + (result?.rev || latest.rev + 1) + ' 版')
+    } catch (e) {
+      lock(mergedSnapshot)
+      toast('合并保存失败：' + (e?.message || '未知错误') + '，已保留合并结果，请核对后重试')
+    } finally {
+      setRebasing(false)
+    }
+    await run(async () => {})
+  }
+  function exportDraft() {
+    const who = (id) => (id ? user(id).name : '未指定')
+    const taskName = (id) =>
+      [...(m.taskOptions || []), ...(m.reopenableTasks || []), ...(tasks || [])].find((t) => t.id === id)
+        ?.title || id
+    const lines = [
+      '# ' + m.title + ' · 未保存修改（基于第 ' + m.rev + ' 版）',
+      '',
+      '## 摘要',
+      summary || '（空）',
+      '',
+      '## 结构化摘要',
+      '- 会议目的：' +
+        (structuredSummary.purpose?.text || '（空）') +
+        '（原文引用 ' +
+        (structuredSummary.purpose?.refs?.length || 0) +
+        ' 段）',
+      '',
+      '### 主要问题',
+      ...(structuredSummary.problems || []).map(
+        (p) =>
+          '- ' +
+          p.title +
+          ' · ' +
+          (structuredStatusNames[p.status] || p.status) +
+          (p.handling ? ' · 处理：' + p.handling : '') +
+          (p.result ? ' · 结果：' + p.result : ''),
+      ),
+      '',
+      '### 处理结果',
+      ...(structuredSummary.results || []).map(
+        (r) =>
+          '- ' +
+          r.title +
+          ' · ' +
+          (structuredStatusNames[r.status] || r.status) +
+          (r.reason ? ' · 说明：' + r.reason : ''),
+      ),
+      '',
+      '### 遗留与行动候选',
+      ...(structuredSummary.unresolved || []).map(
+        (u) =>
+          '- ' +
+          u.title +
+          ' · ' +
+          (structuredStatusNames[u.status] || u.status) +
+          (u.owner ? ' · ' + who(u.owner) : '') +
+          (u.due ? ' · ' + u.due : ''),
+      ),
+      '',
+      '## 条目',
+      ...items.map(
+        (i) =>
+          '- [' +
+          (kinds[i.kind] || i.kind) +
+          '] ' +
+          i.title +
+          (i.owner ? ' · ' + who(i.owner) : '') +
+          (i.due ? ' · ' + i.due : '') +
+          ' · ' +
+          (i.state === 'hold' ? '暂缓' : i.state === 'omit' ? '撤销' : '保留') +
+          (i.reason ? '（' + i.reason + '）' : ''),
+      ),
+      '',
+      '## 已分派任务变更建议',
+      ...(taskChanges || []).map(
+        (t) =>
+          '- ' +
+          (t.action === 'cancel' ? '建议取消' : '建议重新打开') +
+          ' · ' +
+          taskName(t.taskId) +
+          ' · ' +
+          (t.reason || '未填写原因'),
+      ),
+    ]
+    saveText(m.title + '-本页修改.md', lines.join('\n'), 'text/markdown')
+  }
   const attribution = (i) =>
     i.kind === 'viewpoint'
       ? '记录来源 · ' +
@@ -849,31 +974,33 @@ function Draft({ m, host, latest, lock, dirty }) {
         <section className="card">
           {stale && (
             <div className="conflictPanel" role="alert">
-              <b>服务器已有更新，已保留本页修改</b>
+              <b>服务器已有更新（第 {latest.rev} 版）</b>
               <p>
-                你编辑的是第 {m.rev} 版，服务器当前为第 {latest.rev} 版。请先导出本页内容，再加载最新版本。
+                你正在编辑的是第 {m.rev} 版。可以把本页改过的字段合并到最新版，再保存为一个新版本；合并保存前不会改动服务器上的内容。
               </p>
+              {!canMerge && <p className="warn">会议已发布或状态已变化，无法合并保存，请加载最新版后核对。</p>}
               <div className="inline">
-                <button
-                  onClick={() =>
-                    saveText(
-                      m.title + '-未保存草稿.json',
-                      JSON.stringify({ rev: m.rev, summary, items }, null, 2),
-                      'application/json',
-                    )
-                  }
-                >
-                  导出本页修改
+                <button className="primary" disabled={busy || rebasing || !canMerge} onClick={rebaseAndSave}>
+                  {rebasing ? '正在合并保存…' : '保留我的修改并合并保存为新版本'}
                 </button>
                 <button
+                  disabled={busy || rebasing}
                   onClick={() => {
-                    if (confirm('将放弃本页修改并显示服务器版本，继续？')) lock(null)
+                    if (confirm('放弃本页修改并显示服务器版本，继续？')) lock(null)
                   }}
                 >
-                  加载最新版
+                  放弃本页修改并加载最新版
+                </button>
+                <button className="text" disabled={busy || rebasing} onClick={exportDraft}>
+                  导出本页修改（可读文本）
                 </button>
               </div>
             </div>
+          )}
+          {!stale && m._rebased && (
+            <p className="hint" role="status">
+              已把你的修改合并到第 {m.rev} 版，请核对后点击下方“保存草稿”或“审核发布”。
+            </p>
           )}
           <div className="row">
             <h2>{edit ? '审核纪要' : '会议纪要'}</h2>
