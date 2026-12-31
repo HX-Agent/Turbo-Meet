@@ -104,23 +104,48 @@ const roleStatusNames = {
   unknown: '未知',
   conflict: '冲突',
 }
-const localDateTime = (ms) => (ms == null ? '' : new Date(ms + 28800000).toISOString().slice(0, 23))
+const localMinute = (ms) => (ms == null ? '' : new Date(ms + 28800000).toISOString().slice(0, 16))
+const fmtDurationMin = (ms) => {
+  if (!ms || ms <= 0) return '0 分钟'
+  const mins = Math.max(1, Math.round(ms / 60000))
+  if (mins < 60) return mins + ' 分钟'
+  const h = Math.floor(mins / 60),
+    m = mins % 60
+  return m ? `${h} 小时 ${m} 分钟` : `${h} 小时`
+}
+
+const TIME_REASONS = ['忘点结束会议', '提前散会', '按实际开会时间补录']
+const MEMBER_REASONS = ['线下共用电脑参会', '会议室旁听参会', '误进房间/挂机']
+const SHARED_REASONS = ['多人共用一台电脑', '会议室公用终端']
 
 export function Attendance({ meeting }) {
   const { user, users, run, busy, toast } = useApp()
-  const [reason, setReason] = useState('')
-  const [targetUid, setTargetUid] = useState('')
-  const [action, setAction] = useState('verified')
+  const [editOpen, setEditOpen] = useState(false)
+  const [tab, setTab] = useState('time')
+
+  // Tab 1: time
   const [actualStart, setActualStart] = useState(null)
   const [actualEnd, setActualEnd] = useState(null)
-  const data = meeting.attendance
-  const duration = (ms) => Math.floor(ms / 60000) + ' 分 ' + Math.floor((ms / 1000) % 60) + ' 秒'
+  const [timeReason, setTimeReason] = useState('')
+
+  // Tab 2: manual attendee
+  const [targetUid, setTargetUid] = useState('')
+  const [action, setAction] = useState('verified')
+  const [memberReason, setMemberReason] = useState('')
+
+  // Tab 3: shared device
   const facts = meeting.attendanceFacts || {}
+  const savedSharedIds = facts.sharedDeviceSubjectIds || []
+  const [sharedDraft, setSharedDraft] = useState(null)
+  const [sharedReason, setSharedReason] = useState('')
+
+  const data = meeting.attendance
   const review = meeting.speakerReview?.version === 1 ? meeting.speakerReview : null
-  const sharedIds = facts.sharedDeviceSubjectIds || []
   const manual = facts.manualAttendees || []
   const roles = review?.roles || []
-  const subjects = [...new Set([...(data?.members || []).map((x) => x.uid), ...sharedIds])]
+  const activeSharedIds = sharedDraft ?? savedSharedIds
+  const subjects = [...new Set([...(data?.members || []).map((x) => x.uid), ...savedSharedIds])]
+
   const start = facts.actualStartMs === undefined ? meeting.started : facts.actualStartMs
   const end =
     facts.actualEndMs === undefined
@@ -128,182 +153,413 @@ export function Attendance({ meeting }) {
         ? null
         : meeting.ended
       : facts.actualEndMs
-  const patchFacts = (patch, message, onSaved) => {
-    if (!reason.trim()) {
-      toast('请先填写核实原因')
+  const effectiveDurationMs = start && end && end > start ? end - start : null
+
+  // Compute readable attendee chips for summary
+  const manualMap = new Map(manual.map((entry) => [entry.uid, entry]))
+  const onlineMap = new Map((data?.members || []).map((x) => [x.uid, x.ms]))
+  const roleVerifiedUids = new Set(
+    roles.filter((r) => r.status === 'verified' && r.mappedUid).map((r) => r.mappedUid),
+  )
+  const unverifiedRoleCount = roles.filter((r) => r.status === 'unverified').length
+
+  const summaryPeople = []
+  const seenUids = new Set()
+  for (const uid of new Set([...onlineMap.keys(), ...roleVerifiedUids, ...manualMap.keys()])) {
+    if (seenUids.has(uid)) continue
+    seenUids.add(uid)
+    const mEntry = manualMap.get(uid)
+    const isShared = savedSharedIds.includes(uid)
+    const onlineMs = onlineMap.get(uid)
+    if (mEntry?.status === 'excluded') {
+      summaryPeople.push({ uid, tag: '已排除', excluded: true })
+    } else if (mEntry?.status === 'verified') {
+      summaryPeople.push({ uid, tag: '人工补录', counted: true })
+    } else if (isShared) {
+      summaryPeople.push({ uid, tag: '共用设备（待核对具体参会人）', counted: false, shared: true })
+    } else if (roleVerifiedUids.has(uid) && !onlineMs) {
+      summaryPeople.push({ uid, tag: '共麦核实', counted: true })
+    } else {
+      summaryPeople.push({
+        uid,
+        tag: onlineMs ? '系统记录 · ' + fmtDurationMin(onlineMs) : '系统记录',
+        counted: true,
+      })
+    }
+  }
+  const countedCount = summaryPeople.filter((p) => p.counted).length
+
+  const sharedChanged =
+    sharedDraft !== null &&
+    JSON.stringify([...sharedDraft].sort()) !== JSON.stringify([...savedSharedIds].sort())
+
+  const patchFacts = (reasonText, patch, message, onSaved) => {
+    if (!reasonText.trim()) {
+      toast('请填写修改原因')
       return
     }
     run(async () => {
       await api('meetings/' + encodeURIComponent(meeting.id) + '/attendance-facts', {
         rev: meeting.rev,
-        reason: reason.trim(),
+        reason: reasonText.trim(),
         ...patch,
       })
-      setReason('')
       onSaved?.()
       toast(message)
     })
   }
+
   return (
     <details className="card attendanceBlock">
-      <summary>
-        <b>出席事实核实</b>
+      <summary className="attendanceSummaryHead">
+        <b>参会人数与时长核对</b>
+        <span className="attendanceSummaryStat">
+          计入月度统计：{countedCount} 人 · {effectiveDurationMs ? fmtDurationMin(effectiveDurationMs) : '时长未确认'}
+        </span>
       </summary>
-      {data && <p>内部账号在线时长合计 {duration(data.ms)}，同一账号的重叠连接区间只计一次。</p>}
-      {data?.members.map(({ uid, ms }) => (
-        <div className="row" key={uid}>
-          <b>{user(uid).name}</b>
-          <span>{duration(ms)}</span>
+
+      <p className="hint attendanceIntro">
+        仅用于月度开会统计。如因忘点结束、多人共用电脑或线下旁听导致统计不准，可在下方手动修正。
+      </p>
+
+      {/* 当前统计口径总览 */}
+      <div className="attendanceOverview">
+        <div className="attendanceStatGrid">
+          <div className="attendanceStatBox">
+            <small>实际开会时长</small>
+            <strong>{effectiveDurationMs ? fmtDurationMin(effectiveDurationMs) : '未记录'}</strong>
+            {start && end && (
+              <span>
+                {fmt(start)} – {fmt(end)}
+              </span>
+            )}
+          </div>
+          <div className="attendanceStatBox">
+            <small>当前计入人数</small>
+            <strong>{countedCount} 人</strong>
+            <span>
+              {data?.guestConnections ? `另含访客连接 ${data.guestConnections} 次（不计入内部人时）` : '仅统计内部有效参会人'}
+            </span>
+          </div>
         </div>
-      ))}
-      {data && <small>访客连接 {data.guestConnections} 次。</small>}
-      {!!data?.incomplete && <p className="warn">{data.incomplete} 条记录不完整，仅计算可核实的时间。</p>}
-      <div className="attendanceVerify">
-        <label className="attendanceReason">
-          核实原因（必填）
-          <input
-            value={reason}
-            disabled={busy}
-            onChange={(e) => setReason(e.target.value)}
-            maxLength={600}
-            placeholder="说明依据，例如共用设备核对结果"
-          />
-        </label>
-        <div className="attendanceForm">
-          <label>
-            实际开始（北京时间）
-            <input
-              type="datetime-local"
-              step="0.001"
-              disabled={busy}
-              value={actualStart ?? localDateTime(start)}
-              onChange={(e) => setActualStart(e.target.value)}
-            />
-          </label>
-          <label>
-            实际结束（北京时间）
-            <input
-              type="datetime-local"
-              step="0.001"
-              disabled={busy}
-              value={actualEnd ?? localDateTime(end)}
-              onChange={(e) => setActualEnd(e.target.value)}
-            />
-          </label>
-          <button
-            disabled={busy || !reason.trim() || (actualStart === null && actualEnd === null)}
-            onClick={() =>
-              patchFacts(
-                {
-                  ...(actualStart !== null && {
-                    actualStartMs: actualStart ? Date.parse(actualStart + '+08:00') : null,
-                  }),
-                  ...(actualEnd !== null && {
-                    actualEndMs: actualEnd ? Date.parse(actualEnd + '+08:00') : null,
-                  }),
-                },
-                '实际起止时间已保存',
-                () => {
-                  setActualStart(null)
-                  setActualEnd(null)
-                },
-              )
-            }
-          >
-            保存实际时间
-          </button>
-        </div>
-        {!!subjects.length && (
-          <div className="attendanceVerifyGroup">
-            <b>连接账号 · 标记共用设备</b>
-            {subjects.map((subject) => (
-              <label key={subject}>
-                <input
-                  type="checkbox"
-                  checked={sharedIds.includes(subject)}
-                  disabled={busy}
-                  onChange={(e) =>
+
+        {!!summaryPeople.length && (
+          <div className="attendancePeopleList">
+            {summaryPeople.map((p) => (
+              <span
+                key={p.uid}
+                className={
+                  'attendanceChip' +
+                  (p.excluded ? ' excluded' : p.shared ? ' shared' : '')
+                }
+              >
+                <b>{user(p.uid).name}</b>
+                <small>{p.tag}</small>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {!!data?.incomplete && (
+          <p className="warn attendancePlainWarn">
+            有 {data.incomplete} 次连接因掉线未记录到退出时间，已按最后在线时间估算。如时长明显偏长，请在下方修正。
+          </p>
+        )}
+
+        {!!roles.length && (
+          <p className="attendanceLinkHint">
+            {unverifiedRoleCount > 0
+              ? `本场有 ${unverifiedRoleCount} 个共麦角色待核实，请先在上方「共麦发言人核对」中确认对应成员。`
+              : `上方「共麦发言人核对」已确认 ${roleVerifiedUids.size} 位发言人。`}
+          </p>
+        )}
+      </div>
+
+      {/* 手动修正折叠区 */}
+      <div className="attendanceEditToggle">
+        <button type="button" className="text" onClick={() => setEditOpen((v) => !v)}>
+          {editOpen ? '收起手动修正 ▲' : '时长或人数不准？点击手动修正 ▼'}
+        </button>
+      </div>
+
+      {editOpen && (
+        <div className="attendanceEditor">
+          <div className="attendanceTabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'time'}
+              className={tab === 'time' ? 'on' : ''}
+              onClick={() => setTab('time')}
+            >
+              修正时长
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'members'}
+              className={tab === 'members' ? 'on' : ''}
+              onClick={() => setTab('members')}
+            >
+              补录 / 排除人员
+            </button>
+            {!!subjects.length && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'shared'}
+                className={tab === 'shared' ? 'on' : ''}
+                onClick={() => setTab('shared')}
+              >
+                标记共用设备
+              </button>
+            )}
+          </div>
+
+          {tab === 'time' && (
+            <div className="attendanceTabPanel">
+              <div className="attendanceForm">
+                <label>
+                  实际开始（北京时间）
+                  <input
+                    type="datetime-local"
+                    disabled={busy}
+                    value={actualStart ?? localMinute(start)}
+                    onChange={(e) => setActualStart(e.target.value)}
+                  />
+                </label>
+                <label>
+                  实际结束（北京时间）
+                  <input
+                    type="datetime-local"
+                    disabled={busy}
+                    value={actualEnd ?? localMinute(end)}
+                    onChange={(e) => setActualEnd(e.target.value)}
+                  />
+                </label>
+              </div>
+              <div className="reasonField">
+                <label>
+                  修改原因（必填，用于统计审计）
+                  <input
+                    value={timeReason}
+                    disabled={busy}
+                    onChange={(e) => setTimeReason(e.target.value)}
+                    maxLength={600}
+                    placeholder="例如：忘点结束会议，实际 19:00 已散会"
+                  />
+                </label>
+                <div className="quickReasons">
+                  {TIME_REASONS.map((r) => (
+                    <button key={r} type="button" onClick={() => setTimeReason(r)}>
+                      {r}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="tabActionRow">
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={busy || !timeReason.trim() || (actualStart === null && actualEnd === null)}
+                  onClick={() =>
                     patchFacts(
+                      timeReason,
                       {
-                        sharedDeviceSubjectIds: e.target.checked
-                          ? [...new Set([...sharedIds, subject])]
-                          : sharedIds.filter((x) => x !== subject),
+                        ...(actualStart !== null && {
+                          actualStartMs: actualStart ? Date.parse(actualStart + '+08:00') : null,
+                        }),
+                        ...(actualEnd !== null && {
+                          actualEndMs: actualEnd ? Date.parse(actualEnd + '+08:00') : null,
+                        }),
                       },
-                      '共用设备标记已更新',
+                      '实际开会时长已修正',
+                      () => {
+                        setActualStart(null)
+                        setActualEnd(null)
+                        setTimeReason('')
+                      },
                     )
                   }
-                />
-                <span>
-                  {user(subject).name}（{subject}）· 共用设备不自动展开为多人
-                </span>
-              </label>
-            ))}
-          </div>
-        )}
-        {!!roles.length && (
-          <div className="attendanceVerifyGroup">
-            <b>声源核实状态（只读）</b>
-            {roles.map((role) => (
-              <div className="row" key={role.roleId}>
-                <span>
-                  {role.label || role.roleId} · {roleStatusNames[role.status] || role.status}
-                </span>
-                <small>
-                  {role.mappedUid ? '映射：' + user(role.mappedUid).name : '未映射'}
-                  {role.candidateUids?.length
-                    ? ' · 候选：' + role.candidateUids.map((x) => user(x).name).join('、')
-                    : ''}
-                </small>
+                >
+                  保存时长修正
+                </button>
+                {(actualStart === null && actualEnd === null) || !timeReason.trim() ? (
+                  <small className="muted">
+                    {actualStart === null && actualEnd === null
+                      ? '请先调整开始或结束时间'
+                      : '请填写或点选修改原因'}
+                  </small>
+                ) : null}
               </div>
-            ))}
-          </div>
-        )}
-        {!!manual.length && (
-          <div className="attendanceVerifyGroup">
-            <b>人工补录 / 排除记录</b>
-            {manual.map((entry) => (
-              <div className="row" key={entry.uid}>
-                <span>
-                  {user(entry.uid).name} · {entry.status === 'verified' ? '补录核实' : '排除'}
-                </span>
-                <small>
-                  {user(entry.by).name} · {fmt(entry.at)} · {entry.reason}
-                </small>
+            </div>
+          )}
+
+          {tab === 'members' && (
+            <div className="attendanceTabPanel">
+              <div className="attendanceForm">
+                <label>
+                  选择同事
+                  <select
+                    name="uid"
+                    value={targetUid}
+                    disabled={busy}
+                    onChange={(e) => setTargetUid(e.target.value)}
+                  >
+                    <option value="">请选择内部成员…</option>
+                    {(users || [])
+                      .filter((u) => !u.disabled)
+                      .map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name} · {u.department || u.id}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label>
+                  调整方式
+                  <select value={action} disabled={busy} onChange={(e) => setAction(e.target.value)}>
+                    <option value="verified">补录参会（线下同坐 / 未登录）</option>
+                    <option value="excluded">排除统计（挂机 / 误进房间）</option>
+                  </select>
+                </label>
               </div>
-            ))}
-          </div>
-        )}
-        <form
-          className="attendanceForm"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (!targetUid || !reason.trim()) return
-            patchFacts({ manualAttendees: [{ uid: targetUid, status: action }] }, '出席核实事实已保存')
-          }}
-        >
-          <label>
-            成员
-            <select name="uid" value={targetUid} disabled={busy} onChange={(e) => setTargetUid(e.target.value)} required>
-              <option value="">选择内部成员</option>
-              {(users || [])
-                .filter((u) => !u.disabled)
-                .map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name}
-                  </option>
+              <div className="reasonField">
+                <label>
+                  调整原因（必填，用于统计审计）
+                  <input
+                    value={memberReason}
+                    disabled={busy}
+                    onChange={(e) => setMemberReason(e.target.value)}
+                    maxLength={600}
+                    placeholder="例如：与林知远共用会议室电脑参会"
+                  />
+                </label>
+                <div className="quickReasons">
+                  {MEMBER_REASONS.map((r) => (
+                    <button key={r} type="button" onClick={() => setMemberReason(r)}>
+                      {r}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="tabActionRow">
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={busy || !targetUid || !memberReason.trim()}
+                  onClick={() =>
+                    patchFacts(
+                      memberReason,
+                      { manualAttendees: [{ uid: targetUid, status: action }] },
+                      '参会人员调整已保存',
+                      () => {
+                        setTargetUid('')
+                        setMemberReason('')
+                      },
+                    )
+                  }
+                >
+                  保存人员调整
+                </button>
+                {!targetUid || !memberReason.trim() ? (
+                  <small className="muted">{!targetUid ? '请先选择同事' : '请填写或点选调整原因'}</small>
+                ) : null}
+              </div>
+
+              {!!manual.length && (
+                <div className="attendanceHistory">
+                  <b>已有调整记录</b>
+                  {manual.map((entry) => (
+                    <div className="row" key={entry.uid}>
+                      <span>
+                        {user(entry.uid).name} · {entry.status === 'verified' ? '补录参会' : '已排除'}
+                      </span>
+                      <small className="muted">
+                        {user(entry.by).name} · {fmt(entry.at)} · {entry.reason}
+                      </small>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === 'shared' && !!subjects.length && (
+            <div className="attendanceTabPanel">
+              <small className="stepNote">
+                若多人围着某位同事的电脑开会，请勾选该账号。标记为共用设备后不会自动算多人，请在「补录/排除人员」或上方「共麦核对」中确认实际参会人。
+              </small>
+              <div className="sharedDeviceList">
+                {subjects.map((subject) => (
+                  <label className="check" key={subject}>
+                    <input
+                      type="checkbox"
+                      checked={activeSharedIds.includes(subject)}
+                      disabled={busy}
+                      onChange={(e) => {
+                        const base = sharedDraft ?? savedSharedIds
+                        setSharedDraft(
+                          e.target.checked
+                            ? [...new Set([...base, subject])]
+                            : base.filter((x) => x !== subject),
+                        )
+                      }}
+                    />
+                    <span>
+                      {user(subject).name}（{subject}）的登录设备
+                    </span>
+                  </label>
                 ))}
-            </select>
-          </label>
-          <label>
-            操作
-            <select value={action} disabled={busy} onChange={(e) => setAction(e.target.value)}>
-              <option value="verified">补录核实出席</option>
-              <option value="excluded">排除出席</option>
-            </select>
-          </label>
-          <button disabled={busy || !targetUid || !reason.trim()}>保存出席事实</button>
-        </form>
-      </div>
+              </div>
+              <div className="reasonField">
+                <label>
+                  标记原因（必填，用于统计审计）
+                  <input
+                    value={sharedReason}
+                    disabled={busy}
+                    onChange={(e) => setSharedReason(e.target.value)}
+                    maxLength={600}
+                    placeholder="例如：3 位同事共用会议室电脑入会"
+                  />
+                </label>
+                <div className="quickReasons">
+                  {SHARED_REASONS.map((r) => (
+                    <button key={r} type="button" onClick={() => setSharedReason(r)}>
+                      {r}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="tabActionRow">
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={busy || !sharedChanged || !sharedReason.trim()}
+                  onClick={() =>
+                    patchFacts(
+                      sharedReason,
+                      { sharedDeviceSubjectIds: activeSharedIds },
+                      '共用设备标记已保存',
+                      () => {
+                        setSharedDraft(null)
+                        setSharedReason('')
+                      },
+                    )
+                  }
+                >
+                  保存共用设备标记
+                </button>
+                {!sharedChanged || !sharedReason.trim() ? (
+                  <small className="muted">
+                    {!sharedChanged ? '请先勾选或取消共用设备' : '请填写或点选标记原因'}
+                  </small>
+                ) : null}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </details>
   )
 }

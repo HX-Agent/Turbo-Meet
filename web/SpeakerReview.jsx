@@ -1,16 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Headphones, Plus, RefreshCw, Save, ShieldCheck } from 'lucide-react'
+import { Check, Headphones, Plus, RefreshCw, Save, ShieldCheck, SlidersHorizontal, UserCheck } from 'lucide-react'
 import { api, fmt, kinds, stamp, useApp, useLeaveGuard } from './common'
 
 const filters = [
   ['all', '全部'],
+  ['unverified', '待核实'],
   ['unknown', '未知'],
   ['conflict', '冲突'],
   ['low', '低置信度'],
-  ['unverified', '待核实'],
 ]
 const statusNames = { unverified: '待核实', verified: '已核实', unknown: '未知', conflict: '冲突' }
-const confidenceNames = { high: '高', medium: '中', low: '低', unknown: '未知' }
 const emptyChanges = () => ({ sharedTrackIds: undefined, roles: {}, segments: {}, batchConfirm: undefined })
 
 function initialDraft(m) {
@@ -63,8 +62,10 @@ export function SpeakerReview({ m }) {
   const [error, setError] = useState('')
   const [filter, setFilter] = useState('all')
   const [preview, setPreview] = useState(null)
+  const [batchMode, setBatchMode] = useState(false)
   const [selected, setSelected] = useState([])
   const [batchUid, setBatchUid] = useState('')
+  const [editingSegId, setEditingSegId] = useState('')
   const [playing, setPlaying] = useState('')
   const audio = useRef(null)
   const baseRev = useRef(m.rev)
@@ -78,24 +79,46 @@ export function SpeakerReview({ m }) {
       setChanges(emptyChanges())
       setPreview(null)
       setSelected([])
+      setEditingSegId('')
       setError('')
     }
   }, [m, dirty])
 
+  const roleById = useMemo(() => new Map(draft.roles.map((r) => [r.roleId, r])), [draft.roles])
+
+  // Real-time preview of segment ownership: if a role was updated above and the segment
+  // was not individually overridden, reflect the role's mapped user immediately.
   const viewSegments = useMemo(() => {
     return (m.rows || []).map((row) => {
       const seg = draft.segments[row.id] || {}
+      const role = seg.roleId ? roleById.get(seg.roleId) : null
+      const segEdited = !!changes.segments[row.id]
+      const roleEdited = !!(seg.roleId && changes.roles[seg.roleId])
+      const inheritRole = role && !segEdited && (roleEdited || (!seg.mappedUid && role.mappedUid))
+      const mappedUid = inheritRole ? role.mappedUid ?? null : seg.mappedUid ?? null
+      const status = inheritRole ? role.status || 'unverified' : seg.status || 'unverified'
+      const confidence = inheritRole ? role.confidence || 'unknown' : seg.confidence || 'unknown'
       return {
         row,
         seg,
-        status: seg.status || 'unverified',
-        confidence: seg.confidence || 'unknown',
-        mappedUid: seg.mappedUid ?? null,
+        status,
+        confidence,
+        mappedUid,
+        overridden: segEdited,
         verifiedBy: seg.verifiedBy,
         verifiedAt: seg.verifiedAt,
       }
     })
-  }, [m.rows, draft.segments])
+  }, [m.rows, draft.segments, roleById, changes.roles, changes.segments])
+
+  const roleCounts = useMemo(() => {
+    const counts = new Map()
+    for (const x of viewSegments) {
+      const id = x.seg.roleId
+      if (id) counts.set(id, (counts.get(id) || 0) + 1)
+    }
+    return counts
+  }, [viewSegments])
 
   const shown = useMemo(
     () =>
@@ -191,9 +214,9 @@ export function SpeakerReview({ m }) {
         setChanges(emptyChanges())
         setPreview(null)
         setSelected([])
+        setEditingSegId('')
         toast('共麦发言人核对已保存')
       } catch (e) {
-        // Keep the unsaved form draft and all inputs when the server rejects the patch.
         setError(e.message || '保存失败，当前未保存修改已保留，请重试')
       }
     })
@@ -202,6 +225,7 @@ export function SpeakerReview({ m }) {
   const trackFor = (row) =>
     (m.media || []).find((t) => t.id === row.track) ||
     (!row.track && m.media?.length === 1 && draft.sharedTrackIds.includes(m.media[0].id) ? m.media[0] : null)
+
   const play = async (row) => {
     const track = trackFor(row)
     if (!track || !audio.current) return
@@ -219,25 +243,24 @@ export function SpeakerReview({ m }) {
     }
   }
 
-  const roleLabel = (roleId) => draft.roles.find((r) => r.roleId === roleId)?.label || '未分组'
-  const attendance = m.speakerAttendance
+  const roleLabel = (roleId) => roleById.get(roleId)?.label || '未分组'
+  const verifiedRoleCount = draft.roles.filter((r) => r.status === 'verified' && r.mappedUid).length
+  const unverifiedRoleCount = draft.roles.filter((r) => r.status === 'unverified').length
+  const conflictCount = viewSegments.filter((x) => x.status === 'conflict').length
 
   return (
     <section className="card speakerReview" id="speaker-review">
       <div className="row">
         <h2>
-          共麦发言人核对 <small>{m.rows?.length || 0} 段</small>
+          共麦发言人核对 <small>{m.rows?.length || 0} 段发言</small>
         </h2>
-        {attendance && (
-          <small className="muted">
-            已核实 {attendance.verifiedUids.length} 人 · 待核实角色 {attendance.unverifiedRoleCount} · 冲突{' '}
-            {attendance.conflictSegmentCount} 段
-          </small>
-        )}
+        <small className="muted">
+          已核实角色 {verifiedRoleCount}/{draft.roles.length} · 待核实 {unverifiedRoleCount}
+          {conflictCount > 0 ? ' · 冲突 ' + conflictCount + ' 段' : ''}
+        </small>
       </div>
       <p className="hint">
-        共用麦克风下的发言归属按本场角色独立核对，仅用于追溯发言人与出席统计；
-        <b>修改发言归属不会自动覆盖下方行动项已选负责人</b>。
+        多人共用麦克风时，先在下方把机器拆分出的角色对应到真实同事；<b>上方选完后，下方同一角色的发言会自动联动更新</b>，无需逐句重复选择。修改发言人不会自动覆盖行动项已选负责人。
       </p>
       {error && (
         <p className="warn" role="alert">
@@ -246,8 +269,11 @@ export function SpeakerReview({ m }) {
       )}
 
       {(m.media || []).length > 0 && (
-        <details className="sharedTracks" open>
-          <summary>本场共用麦克风音轨 · 已选 {draft.sharedTrackIds.length} 条</summary>
+        <details className="sharedTracks" open={m.media.length > 1 || draft.sharedTrackIds.length === 0}>
+          <summary>
+            第 1 步 · 确认共用麦克风音轨（已选 {draft.sharedTrackIds.length} / {m.media.length} 条）
+          </summary>
+          <small className="stepNote">如果有多台设备/会议室同时入会，请仅勾选多人共用一台麦克风的音轨。</small>
           <div className="speakerTracks">
             {m.media.map((t, i) => (
               <label className="check" key={t.id}>
@@ -263,22 +289,28 @@ export function SpeakerReview({ m }) {
         </details>
       )}
 
-      <details className="speakerRoles" open>
-        <summary>本场角色与目录成员映射 · {draft.roles.length} 个角色</summary>
-        <p className="hint">以下角色仅在本场有效，不继承历史会议；未知归属请显式保留「未知」。</p>
+      <div className="speakerStepCard">
+        <div className="row speakerStepHead">
+          <b>
+            <UserCheck size={15} /> {m.media?.length ? '第 2 步' : '第 1 步'} · 为本场角色选择实际发言人
+          </b>
+          <button className="text" type="button" onClick={addRole} disabled={draft.roles.length >= 26}>
+            <Plus size={14} />
+            新增本场角色
+          </button>
+        </div>
+        <small className="stepNote">角色仅在本场有效，不跨会继承；听不出是谁请选「无法确认（保留未知）」。</small>
         <div className="speakerRoleList">
           {draft.roles.map((r) => {
+            const count = roleCounts.get(r.roleId) || 0
             return (
-              <div className="speakerRoleRow" key={r.roleId}>
-                <div className="row">
+              <div className="speakerRoleRow simpleRoleRow" key={r.roleId}>
+                <div className="roleIdentity">
                   <b>{r.label}</b>
-                  <small className="muted">{r.roleId}</small>
-                  <small>
-                    {statusNames[r.status] || r.status} · 置信度{' '}
-                    {confidenceNames[r.confidence] || r.confidence}
-                  </small>
+                  <span className={'speakerStatus ' + r.status}>{statusNames[r.status] || r.status}</span>
+                  <small className="muted">{count} 段发言</small>
                   {(r.candidateUids || []).length > 0 && (
-                    <small>候选：{r.candidateUids.map((id) => user(id).name).join('、')}</small>
+                    <small className="muted">候选：{r.candidateUids.map((id) => user(id).name).join('、')}</small>
                   )}
                   {r.verifiedBy && (
                     <small className="muted">
@@ -286,225 +318,254 @@ export function SpeakerReview({ m }) {
                     </small>
                   )}
                 </div>
-                <select
-                  aria-label={r.label + ' 归属成员'}
-                  value={r.mappedUid || (r.status === 'unverified' ? '__pending' : '')}
-                  onChange={(e) => {
-                    const uid = e.target.value || null
-                    setRole(r.roleId, {
-                      mappedUid: uid,
-                      status: uid ? 'verified' : 'unknown',
-                      confidence: uid ? 'high' : 'unknown',
-                    })
-                  }}
-                >
-                  {r.status === 'unverified' && (
-                    <option value="__pending" disabled>
-                      待核实
-                    </option>
-                  )}
-                  <option value="">未知（不映射）</option>
-                  {staff.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name} · {u.department} ({u.id})
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label={r.label + ' 置信度'}
-                  value={r.confidence}
-                  onChange={(e) => setRole(r.roleId, { confidence: e.target.value })}
-                >
-                  {Object.entries(confidenceNames).map(([value, text]) => (
-                    <option key={value} value={value}>
-                      {text}
-                    </option>
-                  ))}
-                </select>
+                <div className="rolePicker">
+                  <span className="roleArrow" aria-hidden="true">
+                    →
+                  </span>
+                  <select
+                    aria-label={r.label + ' 对应成员'}
+                    value={r.mappedUid || (r.status === 'unverified' ? '__pending' : '')}
+                    onChange={(e) => {
+                      const uid = e.target.value || null
+                      setRole(r.roleId, {
+                        mappedUid: uid,
+                        status: uid ? 'verified' : 'unknown',
+                        confidence: uid ? 'high' : 'unknown',
+                      })
+                    }}
+                  >
+                    {r.status === 'unverified' && (
+                      <option value="__pending" disabled>
+                        请选择实际发言人…
+                      </option>
+                    )}
+                    <option value="">无法确认（保留未知）</option>
+                    {staff.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.name} · {u.department || u.id}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             )
           })}
         </div>
-        <button className="text" onClick={addRole} disabled={draft.roles.length >= 26}>
-          <Plus />
-          新增本场角色
-        </button>
-      </details>
+      </div>
 
-      <div className="row speakerFilters">
-        <div className="inline">
-          {filters.map(([key, text]) => (
-            <button
-              key={key}
-              className={filter === key ? 'selected' : 'text'}
-              type="button"
-              aria-pressed={filter === key}
-              onClick={() => setFilter(key)}
-            >
-              {text}
-            </button>
-          ))}
+      <div className="speakerStepCard">
+        <div className="row speakerStepHead">
+          <b>
+            {m.media?.length ? '第 3 步' : '第 2 步'} · 发言片段回听与按需单句纠错（{shown.length} /{' '}
+            {viewSegments.length} 段）
+          </b>
+          <button
+            type="button"
+            className="text"
+            onClick={() => {
+              setBatchMode((v) => !v)
+              if (batchMode) setSelected([])
+            }}
+          >
+            <SlidersHorizontal size={14} />
+            {batchMode ? '退出批量操作' : '批量操作'}
+          </button>
         </div>
-        <small>
-          {shown.length} / {viewSegments.length} 段
-        </small>
-      </div>
 
-      <div className="speakerBatch">
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={shown.length > 0 && shown.every((x) => selected.includes(x.row.id))}
-            onChange={(e) => setSelected(e.target.checked ? shown.map((x) => x.row.id) : [])}
-          />
-          全选当前筛选
-        </label>
-        <select aria-label="批量确认归属" value={batchUid} onChange={(e) => setBatchUid(e.target.value)}>
-          <option value="">批量标记为未知</option>
-          {staff.map((u) => (
-            <option key={u.id} value={u.id}>
-              {u.name} · {u.department}
-            </option>
-          ))}
-        </select>
-        <button
-          className="text"
-          type="button"
-          disabled={!selected.length || selected.length > 500}
-          onClick={queueBatch}
-        >
-          <Check />
-          批量确认所选 {selected.length} 段
-        </button>
-        {changes.batchConfirm && (
-          <small className="speakerBatchPending">
-            待保存批量确认：{changes.batchConfirm.targetIds.length} 项 →{' '}
-            {changes.batchConfirm.mappedUid ? user(changes.batchConfirm.mappedUid).name : '未知'}
-          </small>
+        <div className="row speakerFilters">
+          <div className="inline">
+            {filters.map(([key, text]) => (
+              <button
+                key={key}
+                className={filter === key ? 'selected' : 'text'}
+                type="button"
+                aria-pressed={filter === key}
+                onClick={() => setFilter(key)}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+          <small className="muted">若机器将某一句分错人，点该句右侧「单句改人」微调即可。</small>
+        </div>
+
+        {batchMode && (
+          <div className="speakerBatch">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={shown.length > 0 && shown.every((x) => selected.includes(x.row.id))}
+                onChange={(e) => setSelected(e.target.checked ? shown.map((x) => x.row.id) : [])}
+              />
+              全选当前筛选
+            </label>
+            <select aria-label="批量确认归属" value={batchUid} onChange={(e) => setBatchUid(e.target.value)}>
+              <option value="">批量标记为未知</option>
+              {staff.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name} · {u.department || u.id}
+                </option>
+              ))}
+            </select>
+            <button
+              className="text"
+              type="button"
+              disabled={!selected.length || selected.length > 500}
+              onClick={queueBatch}
+            >
+              <Check size={14} />
+              批量确认所选 {selected.length} 段
+            </button>
+            {changes.batchConfirm && (
+              <small className="speakerBatchPending">
+                待保存批量确认：{changes.batchConfirm.targetIds.length} 项 →{' '}
+                {changes.batchConfirm.mappedUid ? user(changes.batchConfirm.mappedUid).name : '未知'}
+              </small>
+            )}
+          </div>
         )}
-      </div>
 
-      {!!m.media?.length && (
-        <audio
-          ref={audio}
-          controls
-          preload="metadata"
-          onEnded={() => setPlaying('')}
-          className="speakerAudio"
-        />
-      )}
-      <div className="speakerSegmentList">
-        {shown.map(({ row, seg, status, confidence, mappedUid, verifiedBy, verifiedAt }) => {
-          const track = trackFor(row)
-          const name = mappedUid ? user(mappedUid).name : ''
-          return (
-            <div className={'speakerSegment ' + status} key={row.id}>
-              <div className="row">
-                <input
-                  type="checkbox"
-                  aria-label="选择片段"
-                  checked={selected.includes(row.id)}
-                  onChange={() => toggleSelect(row.id)}
-                />
-                <b>{name || roleLabel(seg.roleId)}</b>
-                <span className={'speakerStatus ' + status}>{statusNames[status] || status}</span>
-                <small className="muted">
-                  原文 {seg.originalSpeaker || '未标注'} · 置信度 {confidenceNames[confidence] || confidence}
-                </small>
-                <small className="muted">{stamp(row.at)}</small>
-                {track && (
-                  <button className="text" type="button" onClick={() => play(row)} title="回听该片段音轨">
-                    <Headphones size={14} />
-                    {playing === row.id ? '播放中' : '回听'}
-                  </button>
-                )}
-                {verifiedBy && (
-                  <small className="muted">
-                    {user(verifiedBy).name}
-                    {verifiedAt ? ' · ' + fmt(verifiedAt) : ''}
-                  </small>
+        {!!m.media?.length && (
+          <audio
+            ref={audio}
+            controls
+            preload="metadata"
+            onEnded={() => setPlaying('')}
+            className="speakerAudio"
+          />
+        )}
+
+        <div className="speakerSegmentList">
+          {shown.map(({ row, seg, status, mappedUid, overridden }) => {
+            const track = trackFor(row)
+            const name = mappedUid ? user(mappedUid).name : ''
+            const editing = editingSegId === row.id
+            return (
+              <div className={'speakerSegment ' + status} key={row.id}>
+                <div className="row speakerSegTop">
+                  <div className="inline">
+                    {batchMode && (
+                      <input
+                        type="checkbox"
+                        aria-label="选择片段"
+                        checked={selected.includes(row.id)}
+                        onChange={() => toggleSelect(row.id)}
+                      />
+                    )}
+                    <b>{name || roleLabel(seg.roleId)}</b>
+                    <span className={'speakerStatus ' + status}>{statusNames[status] || status}</span>
+                    {name && seg.roleId && <small className="muted">来自 {roleLabel(seg.roleId)}</small>}
+                    {overridden && <small className="segOverrideTag">已单句调整</small>}
+                    <small className="muted">{stamp(row.at)}</small>
+                  </div>
+                  <div className="inline">
+                    {track && (
+                      <button className="text" type="button" onClick={() => play(row)} title="回听该片段音轨">
+                        <Headphones size={14} />
+                        {playing === row.id ? '播放中' : '回听'}
+                      </button>
+                    )}
+                    <button
+                      className="text"
+                      type="button"
+                      onClick={() => setEditingSegId(editing ? '' : row.id)}
+                    >
+                      {editing ? '收起' : '单句改人'}
+                    </button>
+                  </div>
+                </div>
+                <p>{row.text || '（原文已清理）'}</p>
+                {editing && (
+                  <div className="row speakerSegmentEdit">
+                    <label className="segField">
+                      所属角色
+                      <select
+                        aria-label="片段所属本场角色"
+                        value={seg.roleId || ''}
+                        onChange={(e) => {
+                          const roleId = e.target.value || null
+                          const role = roleById.get(roleId)
+                          setSegment(
+                            row.id,
+                            {
+                              roleId,
+                              mappedUid: role?.mappedUid ?? null,
+                              status: role?.status ?? 'unverified',
+                              confidence: role?.confidence ?? 'unknown',
+                              verifiedBy: role?.verifiedBy,
+                              verifiedAt: role?.verifiedAt,
+                            },
+                            { roleId },
+                            true,
+                          )
+                        }}
+                      >
+                        <option value="">未分组</option>
+                        {draft.roles.map((r) => (
+                          <option key={r.roleId} value={r.roleId}>
+                            {r.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="segField">
+                      直接指定成员
+                      <select
+                        aria-label="片段归属成员"
+                        value={mappedUid || ''}
+                        onChange={(e) => {
+                          const uid = e.target.value || null
+                          setSegment(row.id, {
+                            mappedUid: uid,
+                            status: uid ? 'verified' : 'unknown',
+                            confidence: uid ? 'high' : 'unknown',
+                          })
+                        }}
+                      >
+                        <option value="">未知（不映射）</option>
+                        {staff.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.name} · {u.department || u.id}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="segField">
+                      核实状态
+                      <select
+                        aria-label="片段核实状态"
+                        value={status}
+                        onChange={(e) => {
+                          const next = e.target.value
+                          setSegment(row.id, {
+                            status: next,
+                            ...(next === 'verified' && !mappedUid
+                              ? {}
+                              : next === 'unverified' || next === 'conflict' || next === 'unknown'
+                                ? { mappedUid: null }
+                                : {}),
+                          })
+                        }}
+                      >
+                        {Object.entries(statusNames).map(([key, text]) => (
+                          <option key={key} value={key} disabled={key === 'verified' && !mappedUid}>
+                            {text}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
                 )}
               </div>
-              <p>{row.text || '（原文已清理）'}</p>
-              <div className="row speakerSegmentEdit">
-                <select
-                  aria-label="片段所属本场角色"
-                  value={seg.roleId || ''}
-                  onChange={(e) => {
-                    const roleId = e.target.value || null
-                    const role = draft.roles.find((r) => r.roleId === roleId)
-                    setSegment(
-                      row.id,
-                      {
-                        roleId,
-                        mappedUid: role?.mappedUid ?? null,
-                        status: role?.status ?? 'unverified',
-                        confidence: role?.confidence ?? 'unknown',
-                        verifiedBy: role?.verifiedBy,
-                        verifiedAt: role?.verifiedAt,
-                      },
-                      { roleId },
-                      true,
-                    )
-                  }}
-                >
-                  <option value="">未分组</option>
-                  {draft.roles.map((r) => (
-                    <option key={r.roleId} value={r.roleId}>
-                      {r.label}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label="片段归属成员"
-                  value={seg.mappedUid || ''}
-                  onChange={(e) => {
-                    const uid = e.target.value || null
-                    setSegment(row.id, {
-                      mappedUid: uid,
-                      status: uid ? 'verified' : 'unknown',
-                      confidence: uid ? 'high' : 'unknown',
-                    })
-                  }}
-                >
-                  <option value="">未知（不映射）</option>
-                  {staff.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name} · {u.department}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label="片段核实状态"
-                  value={seg.status}
-                  onChange={(e) => {
-                    const next = e.target.value
-                    setSegment(row.id, {
-                      status: next,
-                      ...(next === 'verified' && !seg.mappedUid
-                        ? {}
-                        : next === 'unverified' || next === 'conflict' || next === 'unknown'
-                          ? { mappedUid: null }
-                          : {}),
-                    })
-                  }}
-                >
-                  {Object.entries(statusNames).map(([key, text]) => (
-                    <option key={key} value={key} disabled={key === 'verified' && !seg.mappedUid}>
-                      {text}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          )
-        })}
-        {!shown.length && <p className="hint">当前筛选下没有片段。</p>}
+            )
+          })}
+          {!shown.length && <p className="hint">当前筛选下没有片段。</p>}
+        </div>
       </div>
 
       <footer className="actions">
         <small className={dirty ? 'warn' : 'muted'}>
-          {dirty ? '有未保存核对修改（失败时保留草稿）' : '核对结果已保存'}
+          {dirty ? '有未保存核对修改（保存后生效）' : '核对结果已保存'}
         </small>
         <button type="button" disabled={busy} onClick={showPreview}>
           <ShieldCheck />
@@ -521,6 +582,7 @@ export function SpeakerReview({ m }) {
                 setDraft(initialDraft(m))
                 setChanges(emptyChanges())
                 setSelected([])
+                setEditingSegId('')
                 setDirty(false)
                 setPreview(null)
                 setError('')
