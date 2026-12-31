@@ -76,8 +76,14 @@ import {
   retryTaskDeliveries,
   previewPublish,
   setProcessing,
+  cancelLiveMeeting,
   resolveItem,
 } from './domain.js'
+import {
+  autoCloseSchema,
+  evaluateEmptyMeeting,
+  evaluateSoloAutoClose,
+} from './meeting-lifecycle.ts'
 import { taskProposalDecisionSchema } from './task-changes.ts'
 import { parseText } from './extract.ts'
 import { day } from './extract.ts'
@@ -1072,22 +1078,33 @@ export async function reconcile() {
         continue
       }
       if (!emptySince.has(m.id)) emptySince.set(m.id, now())
-      if (
-        now() - emptySince.get(m.id) < 180000 ||
-        locks.has(m.id) ||
-        (await get('meeting', m.id)).status !== 'live' ||
-        locks.has(m.id)
-      )
-        continue
+      const attendanceRows = await db
+        .prepare('SELECT subject_id,joined_ms,last_seen_ms,left_ms FROM attendance_sessions WHERE meeting_id=?')
+        .all(m.id)
+      const latest = await get('meeting', m.id)
+      const decision = evaluateEmptyMeeting({
+        meeting: latest || m,
+        attendanceRows,
+        emptySinceMs: emptySince.get(m.id),
+        nowMs: now(),
+      })
+      if (decision.action === 'wait' || locks.has(m.id)) continue
       locks.add(m.id)
       try {
         await live.close(m.id)
         const current = await get('meeting', m.id)
-        if (current.status === 'live')
-          await atomic(async () => {
-            await setProcessing(current)
-            await audit(m.id, 'system', '空房三分钟后自动结束')
-          })
+        if (current?.status === 'live') {
+          if (decision.action === 'cancel') {
+            await atomic(async () => {
+              await cancelLiveMeeting(current, 'system', '空会超时自动取消（满10分钟且无有效参会记录）')
+            })
+          } else {
+            await atomic(async () => {
+              await setProcessing(current, decision.endedAt)
+              await audit(m.id, 'system', '空房三分钟后自动结束（按最后离会时间结算）')
+            })
+          }
+        }
         stopAgent(m.id)
         emptySince.delete(m.id)
       } finally {
@@ -1126,6 +1143,56 @@ api.post(root + '/end', async (req, res) => {
     }
   })
   res.json({})
+})
+api.post(root + '/auto-close', async (req, res) => {
+  webOnly(req)
+  const { lastActiveMs } = autoCloseSchema.parse(req.body || {})
+  const outcome = await transition(req.params.mid, async () => {
+    let m = await manager(req)
+    check(m.status === 'live', '会议未开始或正在结束', 409)
+    try {
+      const participants = await live.service().listParticipants(m.id)
+      const human = participants.filter((p) => !p.identity.startsWith('rec-'))
+      check(human.length <= 1, '会议室仍有其他成员，已取消自动结束', 409)
+      if (cfg.serverMode) {
+        try {
+          await sampleAttendance(m.id, participants)
+        } catch {
+          console.warn('自动结束时出席采样失败', m.id)
+        }
+      }
+    } catch (e) {
+      if (e?.status) throw e
+    }
+    const attendanceRows = await db
+      .prepare('SELECT subject_id,joined_ms,last_seen_ms,left_ms FROM attendance_sessions WHERE meeting_id=?')
+      .all(m.id)
+    const decision = evaluateSoloAutoClose({
+      meeting: m,
+      attendanceRows,
+      nowMs: now(),
+      lastActiveMs,
+    })
+    stopAgent(m.id)
+    try {
+      await live.close(m.id)
+    } catch {
+      observe(await manager(req))
+      check(false, '无法关闭 LiveKit 房间，请检查服务后重试', 503)
+    }
+    return atomic(async () => {
+      m = await manager(req)
+      check(m.status === 'live', '会议状态已变化', 409)
+      if (decision.action === 'cancel') {
+        await cancelLiveMeeting(m, req.uid, '单人静默超时自动取消（无有效参会记录）')
+        return { action: 'cancelled' }
+      }
+      await setProcessing(m, decision.endedAt)
+      await audit(m.id, req.uid, '单人静默超时自动结束会议')
+      return { action: 'ended', ended: m.ended }
+    })
+  })
+  res.json(outcome)
 })
 api.post(root + '/import', webOnlyCheck, file.single('audio'), async (req, res) => {
   let output,

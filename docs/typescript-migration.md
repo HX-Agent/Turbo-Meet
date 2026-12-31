@@ -21,6 +21,7 @@ Turbo Meet uses incremental TypeScript migration. The goal is stronger contracts
 - `server/speaker-review.ts` defines the locked `meeting.speakerReview` contract, patch/preview/summary schemas, and shared-microphone speaker attribution helpers.
 - `server/task-changes.ts` defines task correction proposals, delivery receipts, feedback schemas, and publish preview contracts.
 - `server/monthly-attendance.ts` validates `meeting.attendanceFacts`, the read-only F-403 `speakerReview` contract, and F-405 monthly attendance statistics and detail queries.
+- `server/meeting-lifecycle.ts` evaluates empty-room 10-minute cancellation protection, accurate last-departure end timestamps, and solo idle auto-close decisions.
 - `web/Models.tsx` consumes the shared model-management types.
 
 ## Deliberately remaining in JavaScript
