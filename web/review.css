@@ -99,6 +99,14 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+.speakerReview > footer.actions {
+  position: static;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #e6ecf2;
+  background: transparent;
+  box-shadow: none;
+}
 .speakerReview details {
   margin: 10px 0;
   padding: 10px 12px;
@@ -247,6 +255,245 @@
   flex-direction: column;
   gap: 6px;
   margin-bottom: 8px;
+}
+/* 精简后的共麦发言人核对样式 */
+.speakerStepCard {
+  margin: 10px 0;
+  padding: 12px 14px;
+  background: #f8fafc;
+  border: 1px solid #e6ecf2;
+  border-radius: 10px;
+}
+.speakerStepHead {
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.speakerStepHead b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: #1f2937;
+}
+.stepNote {
+  display: block;
+  color: #64748b;
+  font-size: 12.5px;
+  margin-bottom: 8px;
+}
+.simpleRoleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+}
+.roleIdentity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.rolePicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rolePicker select {
+  min-width: 210px;
+}
+.roleArrow {
+  color: #94a3b8;
+  font-weight: 600;
+}
+.speakerSegTop {
+  justify-content: space-between;
+}
+.segOverrideTag {
+  font-size: 11.5px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #ede9fe;
+  color: #5b21b6;
+}
+.segField {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #475569;
+}
+
+/* 重构后的参会人数与时长核对样式 */
+.attendanceSummaryHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.attendanceSummaryStat {
+  font-size: 13px;
+  font-weight: 500;
+  color: #475569;
+  background: #eef2ff;
+  color: #3730a3;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+.attendanceIntro {
+  margin: 8px 0;
+}
+.attendanceOverview {
+  background: #f8fafc;
+  border: 1px solid #e6ecf2;
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: grid;
+  gap: 10px;
+}
+.attendanceStatGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+.attendanceStatBox {
+  background: #ffffff;
+  border: 1px solid #e6ecf2;
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.attendanceStatBox small {
+  color: #64748b;
+  font-size: 12px;
+}
+.attendanceStatBox strong {
+  font-size: 18px;
+  color: #0f172a;
+}
+.attendanceStatBox span {
+  font-size: 12px;
+  color: #64748b;
+}
+.attendancePeopleList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.attendanceChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #dbe4ee;
+  font-size: 13px;
+}
+.attendanceChip small {
+  color: #475569;
+  font-size: 11.5px;
+}
+.attendanceChip.excluded {
+  background: #f8fafc;
+  opacity: 0.72;
+  text-decoration: line-through;
+}
+.attendanceChip.shared {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+.attendancePlainWarn {
+  margin: 0;
+  font-size: 13px;
+}
+.attendanceLinkHint {
+  margin: 0;
+  font-size: 12.5px;
+  color: #4338ca;
+  background: #eef2ff;
+  padding: 7px 10px;
+  border-radius: 8px;
+}
+.attendanceEditToggle {
+  margin-top: 10px;
+}
+.attendanceEditor {
+  margin-top: 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #ffffff;
+}
+.attendanceTabs {
+  display: flex;
+  gap: 4px;
+  padding: 8px 10px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+}
+.attendanceTabs button {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #475569;
+  font-size: 13px;
+}
+.attendanceTabs button.on {
+  background: #eef2ff;
+  border-color: #c7d2fe;
+  color: #3730a3;
+  font-weight: 600;
+}
+.attendanceTabPanel {
+  padding: 12px 14px;
+  display: grid;
+  gap: 10px;
+}
+.reasonField {
+  display: grid;
+  gap: 6px;
+}
+.quickReasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.quickReasons button {
+  padding: 3px 9px;
+  font-size: 12px;
+  border-radius: 999px;
+  background: #f8fafc;
+  border: 1px solid #dbe4ee;
+  color: #475569;
+}
+.quickReasons button:hover {
+  border-color: #818cf8;
+  color: #3730a3;
+}
+.tabActionRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.sharedDeviceList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+}
+.attendanceHistory {
+  border-top: 1px solid #e5e7eb;
+  padding-top: 8px;
+  display: grid;
+  gap: 4px;
 }
 .inlineReasonBox {
   display: flex;
